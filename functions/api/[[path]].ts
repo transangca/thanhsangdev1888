@@ -153,7 +153,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json(
       {
         error:
-          'Chưa gắn bộ nhớ KV trên Cloudflare Pages. Vào Settings → Functions → KV namespace bindings và thêm biến tên APP_KV.',
+          'Chưa gắn bộ nhớ KV cho Worker. Vào Cloudflare → Workers & Pages → Settings → Bindings → Add → KV namespace → đặt tên biến là APP_KV rồi bấm Deploy.',
       },
       503
     );

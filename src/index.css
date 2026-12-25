@@ -230,3 +230,79 @@ body {
     margin: 0 auto !important;
   }
 }
+
+/* Hiệu ứng chiều sâu và ánh sáng tinh tế cho màn hình xác thực */
+.gate-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 68% 60% at 50% 45%, #000 18%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 60% at 50% 45%, #000 18%, transparent 78%);
+}
+
+@keyframes gateAuraBreath {
+  0%, 100% {
+    opacity: 0.48;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
+
+@keyframes gateIconPulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+@keyframes gateSheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.gate-aura {
+  animation: gateAuraBreath 7s ease-in-out infinite;
+}
+
+.gate-icon-ring {
+  animation: gateIconPulse 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.gate-btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.32),
+    transparent
+  );
+  transform: translateX(-120%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.gate-btn-sheen:hover::after {
+  animation: gateSheen 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-aura,
+  .gate-icon-ring,
+  .gate-btn-sheen:hover::after {
+    animation: none !important;
+  }
+}
