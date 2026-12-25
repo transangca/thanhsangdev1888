@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#023e8a">
+  <title>V79 — Chuyển điểm</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffffff'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial Black,Arial' font-size='20' font-weight='800' fill='%231a66ff'%3EV79%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Montserrat:wght@800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --deep: #023e8a;
+      --sea: #0077b6;
+      --lagoon: #0096c7;
+      --aqua: #00b4d8;
+      --foam: #caf0f8;
+      --mist: #f3fcfe;
+      --ink: #073b5a;
+      --muted: #4d6f86;
+      --line: #d7eef5;
+      --card: #ffffff;
+      --danger: #be123c;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { margin: 0; min-height: 100%; }
+
+    body {
+      font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: #023e8a;
+      font-size: 14px;
+    }
+
+    button, input, textarea { font-family: inherit; }
+    button { cursor: pointer; }
+    h1, p { margin: 0; }
+    [hidden] { display: none !important; }
+
+    ::selection { background: #90e0ef; color: #023e8a; }
+
+    .sea {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 90% 55% at 50% -10%, rgba(202, 240, 248, 0.38), transparent 58%),
+        radial-gradient(ellipse 42% 32% at 8% 78%, rgba(72, 202, 228, 0.28), transparent 70%),
+        radial-gradient(ellipse 36% 28% at 92% 62%, rgba(144, 224, 239, 0.22), transparent 72%),
+        linear-gradient(180deg, #03045e 0%, #023e8a 34%, #0077b6 68%, #0096c7 100%);
+    }
+
+    .sea::before {
+      content: "";
+      position: absolute;
+      inset: -18%;
+      background:
+        radial-gradient(circle at 22% 28%, rgba(255, 255, 255, 0.16), transparent 26%),
+        radial-gradient(circle at 74% 36%, rgba(144, 224, 239, 0.22), transparent 24%),
+        radial-gradient(circle at 46% 78%, rgba(255, 255, 255, 0.1), transparent 22%);
+      animation: drift 16s ease-in-out infinite alternate;
+    }
+
+    .bubbles i {
+      position: absolute;
+      bottom: -24px;
+      display: block;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 30%, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.08) 48%, transparent 70%);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      animation: rise linear infinite;
+    }
+
+    .bubbles i:nth-child(1) { left: 8%; width: 10px; height: 10px; animation-duration: 15s; animation-delay: -3s; }
+    .bubbles i:nth-child(2) { left: 18%; width: 16px; height: 16px; animation-duration: 18s; animation-delay: -8s; }
+    .bubbles i:nth-child(3) { left: 32%; width: 8px; height: 8px; animation-duration: 12s; animation-delay: -1s; }
+    .bubbles i:nth-child(4) { left: 48%; width: 13px; height: 13px; animation-duration: 17s; animation-delay: -11s; }
+    .bubbles i:nth-child(5) { left: 63%; width: 9px; height: 9px; animation-duration: 14s; animation-delay: -6s; }
+    .bubbles i:nth-child(6) { left: 76%; width: 18px; height: 18px; animation-duration: 20s; animation-delay: -4s; }
+    .bubbles i:nth-child(7) { left: 88%; width: 11px; height: 11px; animation-duration: 16s; animation-delay: -9s; }
+
+    .tide {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: 150px;
+    }
+
+    .stage {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: safe center;
+      padding: 28px 16px 48px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-bottom: 16px;
+      text-align: center;
+    }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      background: #fff;
+      border-radius: 16px;
+      padding: 9px 16px 8px;
+      box-shadow: 0 12px 26px rgba(3, 4, 94, 0.22);
+      line-height: 1;
+    }
+
+    .logo-word {
+      position: relative;
+      display: inline-block;
+      font-family: Montserrat, Arial, sans-serif;
+      font-weight: 800;
+      font-size: clamp(22px, 6.4vw, 34px);
+      letter-spacing: -0.04em;
+      white-space: nowrap;
+      color: #1a66ff;
+    }
+
+
+    .tagline {
+      margin-top: 10px;
+      color: rgba(255, 255, 255, 0.86);
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+
+    .card {
+      width: min(400px, 100%);
+      padding: 18px 18px 16px;
+      border-radius: 30px;
+      border: 1.5px solid transparent;
+      background:
+        linear-gradient(#ffffff, #f7fcff) padding-box,
+        linear-gradient(165deg, #caf0f8, #48cae4 38%, #0077b6 72%, #90e0ef) border-box;
+      box-shadow:
+        0 24px 50px rgba(3, 4, 94, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+
+    .ribbon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 34px;
+      margin: 0 auto;
+      padding: 6px 14px;
+      width: fit-content;
+      max-width: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #e7f9fd, #caf0f8 50%, #e7f9fd);
+      color: var(--sea);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+    }
+
+    .mini-star { display: block; flex: none; }
+
+    .card-title {
+      margin-top: 14px;
+      text-align: center;
+      font-size: 26px;
+      line-height: 1.2;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--deep);
+    }
+
+    .lead {
+      margin: 6px 8px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .field { margin-bottom: 12px; }
+
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #3d6278;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      height: 46px;
+      border-radius: 13px;
+      border: 1px solid #d3e8f0;
+      background: #fff;
+      padding: 0 14px;
+      font-size: 15px;
+      color: var(--ink);
+    }
+
+    .amount { position: relative; }
+
+    .amount input { padding-right: 62px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    .amount .unit {
+      position: absolute;
+      right: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-weight: 700;
+      pointer-events: none;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: var(--aqua);
+      box-shadow: 0 0 0 4px rgba(0, 180, 216, 0.22);
+    }
+
+    input.invalid {
+      border-color: #fb7185;
+      box-shadow: 0 0 0 4px rgba(251, 113, 133, 0.18);
+    }
+
+    .err {
+      margin-top: 5px;
+      color: var(--danger);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .chips button {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid #c7e8f2;
+      background: #fff;
+      color: var(--sea);
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .chips button[aria-pressed="true"] {
+      background: var(--deep);
+      border-color: var(--deep);
+      color: #fff;
+    }
+
+    .clock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 4px 0 14px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--foam);
+      color: var(--sea);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .clock strong {
+      color: var(--deep);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: 0;
+      font-weight: 800;
+    }
+
+    .btn.primary {
+      width: 100%;
+      height: 50px;
+      border-radius: 15px;
+      color: #fff;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+      background: linear-gradient(180deg, #0077b6 0%, #023e8a 100%);
+      box-shadow: 0 12px 22px rgba(2, 62, 138, 0.28);
+    }
+
+    .btn.primary:hover { filter: brightness(1.06); }
+    .btn.primary:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.7; cursor: wait; }
+
+    .btn.close {
+      width: 100%;
+      height: 48px;
+      margin-top: 10px;
+      border-radius: 15px;
+      color: #fff;
+      font-size: 15px;
+      letter-spacing: 0.14em;
+      background: linear-gradient(180deg, #0096c7 0%, #023e8a 100%);
+      box-shadow: 0 10px 20px rgba(2, 62, 138, 0.25);
+    }
+
+    .btn.ghost {
+      flex: 1;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid #b7e4f1;
+      background: #fff;
+      color: var(--sea);
+      font-size: 13.5px;
+    }
+
+    .btn.ghost:hover { background: #f3fcfe; }
+
+    .pair {
+      display: flex;
+      gap: 8px;
+    }
+
+    .busy {
+      min-height: 250px;
+      display: grid;
+      place-items: center;
+      align-content: center;
+      gap: 12px;
+      color: var(--sea);
+      font-weight: 700;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 3px solid #d5f3f9;
+      border-top-color: var(--sea);
+      animation: spin 0.7s linear infinite;
+    }
+
+    .hero {
+      position: relative;
+      width: 84px;
+      height: 84px;
+      margin: 16px auto 8px;
+    }
+
+    .hero .ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: rgba(0, 180, 216, 0.16);
+      animation: pulse 1.8s ease-out infinite;
+    }
+
+    .seal {
+      position: absolute;
+      inset: 8px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 35% 28%, #90e0ef, #0096c7 42%, #023e8a);
+      box-shadow: 0 10px 20px rgba(0, 119, 182, 0.32);
+    }
+
+    .spark {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #90e0ef;
+    }
+
+    .spark.a { top: 6px; left: 4px; }
+    .spark.b { top: 2px; right: 14px; width: 5px; height: 5px; background: #caf0f8; }
+    .spark.c { right: 2px; bottom: 18px; background: #48cae4; }
+
+    .receipt h1 {
+      text-align: center;
+      font-size: clamp(16px, 4.4vw, 20px);
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--deep);
+      white-space: nowrap;
+    }
+
+    .when, .code {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .when { margin-top: 8px; }
+    .when time { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    .code {
+      margin-top: 2px;
+      font-size: 12.5px;
+      letter-spacing: 0.02em;
+    }
+
+    .code span {
+      color: var(--sea);
+      font-weight: 800;
+    }
+
+    .sheet {
+      margin-top: 14px;
+      padding: 2px 14px;
+      border-radius: 18px;
+      background: linear-gradient(180deg, #f8fdff, #eef9fc);
+      border: 1px solid #e1f3f8;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 0;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .row + .row { border-top: 1px solid #e3f2f7; }
+
+    .row strong {
+      color: var(--ink);
+      font-size: 14.5px;
+      font-weight: 800;
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
+
+    .row .pts {
+      color: var(--sea);
+      font-size: 18px;
+    }
+
+    .wish {
+      margin: 14px 8px 14px;
+      text-align: center;
+      color: var(--lagoon);
+      font-size: 14.5px;
+      font-weight: 700;
+      line-height: 1.45;
+    }
+
+    .pop { animation: pop 0.42s ease; }
+
+    @keyframes drift { to { transform: translate3d(4%, -2%, 0) scale(1.06); } }
+
+    @keyframes rise {
+      0% { transform: translateY(0) scale(1); opacity: 0; }
+      12% { opacity: 0.85; }
+      100% { transform: translateY(-108vh) scale(1.08); opacity: 0; }
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @keyframes pulse {
+      0% { transform: scale(0.86); opacity: 0.7; }
+      100% { transform: scale(1.18); opacity: 0; }
+    }
+
+    @keyframes pop {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+
+    .tick {
+      stroke-dasharray: 28;
+      stroke-dashoffset: 28;
+      animation: draw 0.45s 0.12s ease forwards;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+      }
+      .tick { stroke-dashoffset: 0; }
+    }
+
+    @media print {
+      .sea, .no-print { display: none !important; }
+      body { background: #fff; }
+      .stage { display: block; min-height: auto; padding: 0; }
+      .logo { box-shadow: none; }
+      .card { box-shadow: none; }
+    }
+
+    @media (max-width: 380px) {
+      .logo { padding: 8px 12px 7px; }
+      .logo-word { font-size: 24px; }
+      .card { padding: 16px 14px 14px; }
+      .receipt h1 { letter-spacing: 0.04em; }
+      .clock { align-items: flex-start; flex-direction: column; gap: 2px; }
+    }
+
+    body:not(.unlocked) .stage,
+    body:not(.unlocked) .lock-btn { display: none; }
+
+    body.unlocked #gate { display: none; }
+
+    #gate {
+      position: relative;
+      z-index: 2;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+    }
+
+    .gate-card {
+      width: min(380px, 100%);
+      background: #fff;
+      border-radius: 28px;
+      padding: 28px 22px 22px;
+      text-align: center;
+      box-shadow: 0 24px 50px rgba(3, 4, 94, 0.32);
+    }
+
+    .gate-card h1 {
+      margin: 16px 0 0;
+      font-size: 22px;
+      color: var(--deep);
+    }
+
+    .gate-card .gate-lead {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .gate-card input {
+      width: 100%;
+      height: 48px;
+      margin-top: 16px;
+      border-radius: 14px;
+      border: 1px solid #d3e8f0;
+      text-align: center;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+    }
+
+    .gate-card input:focus {
+      outline: none;
+      border-color: var(--aqua);
+      box-shadow: 0 0 0 4px rgba(0, 180, 216, 0.22);
+    }
+
+    #gate-error {
+      margin: 8px 0 0;
+      color: var(--danger);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .gate-card .btn { margin-top: 14px; }
+
+    .lock-btn {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 3;
+      border: 0;
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    @media (max-height: 900px) {
+      .stage { padding: 16px 16px 24px; }
+      .brand { margin-bottom: 10px; }
+      .logo-word { font-size: 24px; }
+      .card-title { margin-top: 10px; }
+      .lead { margin-bottom: 12px; }
+      .field { margin-bottom: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="gate">
+    <form class="gate-card" id="gate-form">
+      <div class="logo" aria-hidden="true">
+        <span class="logo-word">V79</span>
+      </div>
+      <h1>Mở trang chuyển điểm</h1>
+      <p class="gate-lead">Nhập mã khóa để sử dụng.</p>
+      <input id="gate-code" type="password" autocomplete="current-password" placeholder="Mã khóa" required>
+      <p id="gate-error" hidden>Mã khóa chưa đúng.</p>
+      <button class="btn primary" type="submit">Mở khóa</button>
+    </form>
+  </div>
+  <button type="button" class="lock-btn no-print" id="btn-lock">Khóa</button>
+  <div class="sea" aria-hidden="true">
+    <div class="bubbles">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+    <svg class="tide" viewBox="0 0 1440 160" preserveAspectRatio="none">
+      <path fill="rgba(202,240,248,0.16)" d="M0 78c140 42 250-46 390-42s250 78 390 74 250-86 390-70 160 28 270 36v84H0Z"/>
+      <path fill="rgba(255,255,255,0.16)" d="M0 112c170 28 280-34 450-18s300 46 430 24 250-62 390-34 120 24 170 28v48H0Z"/>
+    </svg>
+  </div>
+
+  <main class="stage">
+    <header class="brand">
+      <div class="logo" aria-label="V79">
+        <span class="logo-word">V79</span>
+      </div>
+    </header>
+
+    <article class="card" id="card">
+      <div class="ribbon" id="ribbon">
+        <svg class="mini-star" viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M10 1.2 12.4 7l6 .5-4.6 3.8 1.5 5.7L10 13.8 4.7 17l1.5-5.7L1.6 7.5 7.6 7Z"/></svg>
+        <span id="ribbon-text">CHUYỂN ĐIỂM</span>
+        <svg class="mini-star" viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M10 1.2 12.4 7l6 .5-4.6 3.8 1.5 5.7L10 13.8 4.7 17l1.5-5.7L1.6 7.5 7.6 7Z"/></svg>
+      </div>
+
+      <form id="form" novalidate>
+        <h1 class="card-title">Chuyển điểm</h1>
+        <p class="lead">Điểm vào tài khoản nhận ngay khi bạn xác nhận. Giờ trên biên lai khóa lại đúng lúc bấm nút.</p>
+
+        <div class="field">
+          <label for="source">Tài khoản nguồn</label>
+          <input id="source" type="text" maxlength="40" autocomplete="off" spellcheck="false" value="V79">
+          <p class="err" id="source-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="dest">Tài khoản đến</label>
+          <input id="dest" type="text" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off" value="khachhang">
+          <p class="err" id="dest-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="points">Số điểm chuyển</label>
+          <div class="amount">
+            <input id="points" type="text" inputmode="numeric" maxlength="10" autocomplete="off" value="500" aria-describedby="points-error">
+            <span class="unit">điểm</span>
+          </div>
+          <div class="chips" role="group" aria-label="Chọn nhanh số điểm">
+            <button type="button" data-points="100">100</button>
+            <button type="button" data-points="200">200</button>
+            <button type="button" data-points="500" aria-pressed="true">500</button>
+            <button type="button" data-points="1000">1.000</button>
+            <button type="button" data-points="2000">2.000</button>
+            <button type="button" data-points="5000">5.000</button>
+          </div>
+          <p class="err" id="points-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="wish">Nội dung chuyển điểm</label>
+          <input id="wish" type="text" maxlength="140" autocomplete="off" spellcheck="false" value="Chúc bạn chơi game vui vẻ tại V79!">
+          <p class="err" id="wish-error" hidden></p>
+        </div>
+
+        <div class="clock">
+          <span>Thời gian chuyển điểm</span>
+          <strong id="live">--:--:-- --/--/----</strong>
+        </div>
+
+        <button class="btn primary" type="submit" id="submit">Chuyển điểm</button>
+      </form>
+
+      <div class="busy" id="busy" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Đang chuyển điểm…</p>
+      </div>
+
+      <section class="receipt" id="receipt" hidden aria-live="polite">
+        <div class="hero" aria-hidden="true">
+          <span class="ring"></span>
+          <i class="spark a"></i>
+          <i class="spark b"></i>
+          <i class="spark c"></i>
+          <span class="seal">
+            <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <path class="tick" d="M5 12.6 9.2 16.8 19 7.2"/>
+            </svg>
+          </span>
+        </div>
+        <h1 tabindex="-1" id="receipt-title">CHUYỂN THÀNH CÔNG</h1>
+        <p class="when">Ngày chuyển: <time id="r-time"></time></p>
+        <p class="code">Mã GD: <span id="r-code"></span></p>
+        <div class="sheet">
+          <div class="row"><span>Tài khoản nguồn</span><strong id="r-source"></strong></div>
+          <div class="row"><span>Tài khoản đến</span><strong id="r-dest"></strong></div>
+          <div class="row"><span>Số điểm chuyển</span><strong class="pts" id="r-points"></strong></div>
+        </div>
+        <p class="wish" id="r-wish"></p>
+        <div class="pair no-print">
+          <button type="button" class="btn ghost" id="btn-copy">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="8" y="8" width="11" height="12" rx="2"></rect>
+              <path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15"></path>
+            </svg>
+            <span id="copy-label">Sao chép</span>
+          </button>
+          <button type="button" class="btn ghost" id="btn-print">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M7 8V4h10v4"></path>
+              <rect x="6" y="14" width="12" height="6" rx="1"></rect>
+              <path d="M6 16H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-1"></path>
+            </svg>
+            In biên lai
+          </button>
+        </div>
+        <button type="button" class="btn close no-print" id="btn-close">ĐÓNG</button>
+      </section>
+    </article>
+  </main>
+
+  <script>
+    const DEFAULT_WISH = "Chúc bạn chơi game vui vẻ!";
+    const SOURCE_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,39}$/u;
+    const DEST_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,31}$/u;
+
+    const form = document.getElementById("form");
+    const busy = document.getElementById("busy");
+    const receipt = document.getElementById("receipt");
+    const ribbonText = document.getElementById("ribbon-text");
+    const sourceInput = document.getElementById("source");
+    const destInput = document.getElementById("dest");
+    const pointsInput = document.getElementById("points");
+    const wishInput = document.getElementById("wish");
+    const live = document.getElementById("live");
+    const copyLabel = document.getElementById("copy-label");
+
+    let current = null;
+    let copyTimer = 0;
+
+    function pad(n) {
+      return String(n).padStart(2, "0");
+    }
+
+    function formatWhen(date) {
+      return pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds())
+        + " " + pad(date.getDate()) + "/" + pad(date.getMonth() + 1) + "/" + date.getFullYear();
+    }
+
+    function formatPoints(n) {
+      return new Intl.NumberFormat("vi-VN").format(n) + " điểm";
+    }
+
+    function makeCode() {
+      return "V79-" + String(Math.floor(1000000 + Math.random() * 9000000));
+    }
+
+    function digits(value) {
+      return String(value || "").replace(/\D/g, "");
+    }
+
+    function readForm() {
+      return {
+        source: sourceInput.value.trim(),
+        dest: destInput.value.trim(),
+        points: Number(digits(pointsInput.value)),
+        pointsRaw: digits(pointsInput.value),
+        wish: wishInput.value.trim()
+      };
+    }
+
+    function validate(data) {
+      const errors = {};
+      if (!SOURCE_RE.test(data.source)) {
+        errors.source = "Nhập tài khoản nguồn, từ 2 ký tự.";
+      }
+      if (!DEST_RE.test(data.dest)) {
+        errors.dest = "Nhập tài khoản đến, dùng chữ, số hoặc dấu chấm.";
+      }
+      if (!data.pointsRaw || data.points < 1) {
+        errors.points = "Nhập số điểm từ 1 trở lên.";
+      } else if (data.points > 10000000) {
+        errors.points = "Số điểm tối đa là 10.000.000.";
+      }
+      if (data.wish.length > 140) {
+        errors.wish = "Lời chúc tối đa 140 ký tự.";
+      }
+      return Object.keys(errors).length ? errors : null;
+    }
+
+    function clearErrors() {
+      ["source", "dest", "points", "wish"].forEach((id) => {
+        document.getElementById(id).classList.remove("invalid");
+        document.getElementById(id).removeAttribute("aria-invalid");
+        const msg = document.getElementById(id + "-error");
+        msg.hidden = true;
+        msg.textContent = "";
+      });
+    }
+
+    function showErrors(errors) {
+      clearErrors();
+      let first = null;
+      Object.entries(errors).forEach(([id, message]) => {
+        const input = document.getElementById(id);
+        const msg = document.getElementById(id + "-error");
+        input.classList.add("invalid");
+        input.setAttribute("aria-invalid", "true");
+        msg.textContent = message;
+        msg.hidden = false;
+        if (!first) first = input;
+      });
+      if (first) first.focus();
+    }
+
+    function syncChips() {
+      const value = digits(pointsInput.value);
+      document.querySelectorAll(".chips button").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.points === value));
+      });
+    }
+
+    function setMode(mode) {
+      document.body.dataset.mode = mode;
+      form.hidden = mode !== "form";
+      busy.hidden = mode !== "busy";
+      receipt.hidden = mode !== "receipt";
+      ribbonText.textContent = mode === "receipt"
+        ? "BIÊN LAI ĐIỂN TỬ"
+        : mode === "busy"
+          ? "ĐANG CHUYỂN"
+          : "CHUYỂN ĐIỂM";
+    }
+
+    function receiptPlain(data) {
+      return [
+        "V79",
+        "CHUYỂN THÀNH CÔNG",
+        "Ngày chuyển: " + formatWhen(data.at),
+        "Mã GD: " + data.code,
+        "Tài khoản nguồn: " + data.source,
+        "Tài khoản đến: " + data.dest,
+        "Số điểm chuyển: " + formatPoints(data.points),
+        data.wish
+      ].join("\n");
+    }
+
+    function renderReceipt(data) {
+      const time = document.getElementById("r-time");
+      time.dateTime = data.at.toISOString();
+      time.textContent = formatWhen(data.at);
+      document.getElementById("r-code").textContent = data.code;
+      document.getElementById("r-source").textContent = data.source;
+      document.getElementById("r-dest").textContent = data.dest;
+      document.getElementById("r-points").textContent = formatPoints(data.points);
+      document.getElementById("r-wish").textContent = data.wish;
+      receipt.classList.remove("pop");
+      void receipt.offsetWidth;
+      receipt.classList.add("pop");
+    }
+
+    function tick() {
+      live.textContent = formatWhen(new Date());
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = readForm();
+      const errors = validate(data);
+      if (errors) {
+        showErrors(errors);
+        return;
+      }
+      clearErrors();
+      const at = new Date();
+      current = {
+        source: data.source,
+        dest: data.dest,
+        points: data.points,
+        wish: data.wish || DEFAULT_WISH,
+        at,
+        code: makeCode()
+      };
+      setMode("busy");
+      window.setTimeout(() => {
+        renderReceipt(current);
+        setMode("receipt");
+        document.getElementById("receipt-title").focus();
+      }, 680);
+    });
+
+    pointsInput.addEventListener("input", () => {
+      const clean = digits(pointsInput.value).replace(/^0+(?=\d)/, "");
+      if (pointsInput.value !== clean) pointsInput.value = clean;
+      syncChips();
+    });
+
+    document.querySelector(".chips").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-points]");
+      if (!button) return;
+      pointsInput.value = button.dataset.points;
+      syncChips();
+      pointsInput.focus();
+    });
+
+    document.getElementById("btn-close").addEventListener("click", () => {
+      setMode("form");
+      destInput.focus();
+    });
+
+    document.getElementById("btn-print").addEventListener("click", () => {
+      window.print();
+    });
+
+    function copyWithSelection(text) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.top = "0";
+      area.style.left = "0";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.focus();
+      area.select();
+      area.setSelectionRange(0, text.length);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      area.remove();
+      return ok;
+    }
+
+    document.getElementById("btn-copy").addEventListener("click", async () => {
+      if (!current) return;
+      const text = receiptPlain(current);
+      let ok = copyWithSelection(text);
+      if (!ok && navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        } catch { ok = false; }
+      }
+      copyLabel.textContent = ok ? "Đã chép" : "Chưa chép được";
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        copyLabel.textContent = "Sao chép";
+      }, 1600);
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && document.body.dataset.mode === "receipt") {
+        setMode("form");
+        destInput.focus();
+      }
+    });
+
+    tick();
+    setInterval(tick, 1000);
+    syncChips();
+    setMode("form");
+
+    const PASS = "v79chuyendiem";
+    const OPEN_KEY = "v79-chuyen-diem-open";
+    const gateForm = document.getElementById("gate-form");
+    const gateCode = document.getElementById("gate-code");
+    const gateError = document.getElementById("gate-error");
+
+    function setUnlocked(on) {
+      document.body.classList.toggle("unlocked", on);
+      if (!on) {
+        gateError.hidden = true;
+        gateCode.value = "";
+        gateCode.focus();
+      }
+    }
+
+    gateForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (gateCode.value.trim() !== PASS) {
+        gateError.hidden = false;
+        gateCode.focus();
+        return;
+      }
+      localStorage.setItem(OPEN_KEY, "1");
+      setUnlocked(true);
+    });
+
+    document.getElementById("btn-lock").addEventListener("click", () => {
+      localStorage.removeItem(OPEN_KEY);
+      setUnlocked(false);
+    });
+
+    setUnlocked(localStorage.getItem(OPEN_KEY) === "1");
+  </script>
+</body>
+</html>

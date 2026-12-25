@@ -1,0 +1,6 @@
+{
+  "name": "Tra Cứu Cổng",
+  "description": "Hệ thống tra cứu, kiểm tra và quản lý dữ liệu cổng thông tin thuần tiếng Việt.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,703 @@
+import {
+  DURATION_OPTIONS_MS,
+  GATE_COOKIE_NAME,
+  GATE_COOKIE_TTL_MS,
+  KV_RATE_PREFIX,
+  MAX_FAILED_ATTEMPTS,
+  PORTALS_DATA,
+  RATE_WINDOW_MS,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+  VALID_RATINGS,
+  cleanupExpiredSessions,
+  expectedGateSignature,
+  extractSessionToken,
+  generateEntrySlug,
+  generateShareTokenValue,
+  getAuthMode,
+  getMergedPortal,
+  hashOwnerToken,
+  hmacSha256Hex,
+  isOwnerTokenValid,
+  loadAuthStore,
+  loadPortalOverrides,
+  loadSiteConfig,
+  makeCookieHeader,
+  normalizeEntrySlug,
+  normalizeOfficialDomain,
+  normalizeRateInput,
+  normalizeShareBaseUrl,
+  parseCookies,
+  randomHex,
+  safeEqualText,
+  saveAuthStore,
+  savePortalOverrides,
+  saveSiteConfig,
+} from '../_shared/core';
+import type { PortalOverride, PortalRating, SessionRecord, ShareTokenRecord, TokenScope } from '../_shared/core';
+import type { Env, KVNamespaceLike, PagesFunction } from '../_shared/types';
+
+function json(data: unknown, status = 200, cookies: string[] = []): Response {
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  for (const cookie of cookies) {
+    headers.append('Set-Cookie', cookie);
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+async function readBody(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const parsed = (await request.json()) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function serializeShareToken(record: ShareTokenRecord) {
+  const now = Date.now();
+  let status: 'active' | 'revoked' | 'expired' = 'active';
+  if (record.revokedAt !== null) {
+    status = 'revoked';
+  } else if (record.expiresAt !== null && record.expiresAt <= now) {
+    status = 'expired';
+  }
+  return {
+    id: record.id,
+    label: record.label,
+    hint: record.hint,
+    scope: record.scope,
+    createdAt: record.createdAt,
+    expiresAt: record.expiresAt,
+    revokedAt: record.revokedAt,
+    useCount: record.useCount,
+    lastUsedAt: record.lastUsedAt,
+    status,
+  };
+}
+
+function getClientKey(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip');
+  if (cfIp) return cfIp.trim();
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim();
+  return 'unknown';
+}
+
+async function checkRateLimit(kv: KVNamespaceLike, clientKey: string) {
+  const raw = await kv.get(`${KV_RATE_PREFIX}${clientKey}`);
+  if (!raw) return { allowed: true, retryAfterSec: 0 };
+  try {
+    const rec = JSON.parse(raw) as { count: number; resetAt: number };
+    const now = Date.now();
+    if (!rec || rec.resetAt <= now) return { allowed: true, retryAfterSec: 0 };
+    if (rec.count >= MAX_FAILED_ATTEMPTS) {
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((rec.resetAt - now) / 1000)) };
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  } catch {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+}
+
+async function recordFailure(kv: KVNamespaceLike, clientKey: string): Promise<number> {
+  const now = Date.now();
+  const key = `${KV_RATE_PREFIX}${clientKey}`;
+  const raw = await kv.get(key);
+  let count = 1;
+  let resetAt = now + RATE_WINDOW_MS;
+  if (raw) {
+    try {
+      const existing = JSON.parse(raw) as { count: number; resetAt: number };
+      if (existing && existing.resetAt > now) {
+        count = existing.count + 1;
+        resetAt = existing.resetAt;
+      }
+    } catch {
+      // Dùng bộ đếm mới
+    }
+  }
+  const ttl = Math.max(60, Math.ceil((resetAt - now) / 1000));
+  await kv.put(key, JSON.stringify({ count, resetAt }), { expirationTtl: ttl });
+  return Math.max(0, MAX_FAILED_ATTEMPTS - count);
+}
+
+async function requireSession(
+  request: Request,
+  kv: KVNamespaceLike
+): Promise<{ session: SessionRecord; store: Awaited<ReturnType<typeof loadAuthStore>> } | null> {
+  const token = extractSessionToken(request);
+  if (!token) return null;
+  const store = await loadAuthStore(kv);
+  if (cleanupExpiredSessions(store)) {
+    await saveAuthStore(kv, store);
+  }
+  const session = store.activeSessions[token] ?? null;
+  if (!session) return null;
+  return { session, store };
+}
+
+function getActorDisplayName(session: SessionRecord): string {
+  if (session.role === 'owner') return 'Chủ sở hữu';
+  return session.tokenLabel || 'Khách được chia sẻ';
+}
+
+export const onRequest: PagesFunction<Env> = async (context) => {
+  const { request, env } = context;
+  const kv = env.APP_KV;
+  if (!kv) {
+    return json(
+      {
+        error:
+          'Chưa gắn bộ nhớ KV trên Cloudflare Pages. Vào Settings → Functions → KV namespace bindings và thêm biến tên APP_KV.',
+      },
+      503
+    );
+  }
+
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method.toUpperCase();
+
+  // 1. Trạng thái xác thực
+  if (method === 'GET' && path === '/api/auth/status') {
+    const store = await loadAuthStore(kv);
+    if (cleanupExpiredSessions(store)) {
+      await saveAuthStore(kv, store);
+    }
+    const token = extractSessionToken(request);
+    const session = token ? store.activeSessions[token] ?? null : null;
+    return json({
+      mode: getAuthMode(env, store),
+      authenticated: Boolean(session),
+      role: session ? session.role : null,
+      scope: session ? session.scope : null,
+      tokenLabel: session?.tokenLabel ?? null,
+    });
+  }
+
+  // 2. Thiết lập mã Chủ sở hữu lần đầu
+  if (method === 'POST' && path === '/api/auth/setup') {
+    const store = await loadAuthStore(kv);
+    if (getAuthMode(env, store) !== 'setup') {
+      return json(
+        { error: 'Hệ thống đã có chủ sở hữu. Vui lòng nhập mã token được cấp để truy cập.' },
+        409
+      );
+    }
+    const body = await readBody(request);
+    const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
+    if (rawToken.length < 6 || rawToken.length > 128) {
+      return json({ error: 'Mã chủ sở hữu cần có độ dài từ 6 đến 128 ký tự.' }, 400);
+    }
+    store.claimedOwnerHash = await hashOwnerToken(rawToken);
+    const sessionToken = randomHex(32);
+    const expiresAt = Date.now() + SESSION_TTL_MS;
+    store.activeSessions[sessionToken] = {
+      role: 'owner',
+      scope: 'all',
+      shareTokenId: null,
+      expiresAt,
+    };
+    await saveAuthStore(kv, store);
+    const siteConfig = await loadSiteConfig(kv);
+    const gateSig = await expectedGateSignature(store.tokenPepperHex, siteConfig.linkGuard.entrySlug);
+    return json(
+      { mode: 'claimed', role: 'owner', scope: 'all', sessionToken, expiresAt },
+      201,
+      [
+        makeCookieHeader(request, SESSION_COOKIE_NAME, sessionToken, Math.floor(SESSION_TTL_MS / 1000)),
+        makeCookieHeader(request, GATE_COOKIE_NAME, gateSig, Math.floor(GATE_COOKIE_TTL_MS / 1000)),
+      ]
+    );
+  }
+
+  // 3. Xác thực token (Owner hoặc Guest share token)
+  if (method === 'POST' && path === '/api/auth/verify') {
+    const store = await loadAuthStore(kv);
+    if (getAuthMode(env, store) === 'setup') {
+      return json({ error: 'Hệ thống chưa được chủ sở hữu kích hoạt.' }, 400);
+    }
+    const clientKey = getClientKey(request);
+    const limit = await checkRateLimit(kv, clientKey);
+    if (!limit.allowed) {
+      return json(
+        { error: `Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau ${limit.retryAfterSec} giây.` },
+        429
+      );
+    }
+    const body = await readBody(request);
+    const candidate = typeof body.token === 'string' ? body.token : '';
+
+    if (await isOwnerTokenValid(env, store, candidate)) {
+      await kv.delete(`${KV_RATE_PREFIX}${clientKey}`);
+      cleanupExpiredSessions(store);
+      const sessionToken = randomHex(32);
+      const expiresAt = Date.now() + SESSION_TTL_MS;
+      store.activeSessions[sessionToken] = {
+        role: 'owner',
+        scope: 'all',
+        shareTokenId: null,
+        expiresAt,
+      };
+      await saveAuthStore(kv, store);
+      const siteConfig = await loadSiteConfig(kv);
+      const gateSig = await expectedGateSignature(store.tokenPepperHex, siteConfig.linkGuard.entrySlug);
+      return json(
+        { role: 'owner', scope: 'all', sessionToken, expiresAt },
+        200,
+        [
+          makeCookieHeader(request, SESSION_COOKIE_NAME, sessionToken, Math.floor(SESSION_TTL_MS / 1000)),
+          makeCookieHeader(request, GATE_COOKIE_NAME, gateSig, Math.floor(GATE_COOKIE_TTL_MS / 1000)),
+        ]
+      );
+    }
+
+    const trimmed = candidate.trim();
+    if (trimmed) {
+      const candidateHash = await hmacSha256Hex(store.tokenPepperHex, trimmed);
+      const now = Date.now();
+      let matched: ShareTokenRecord | null = null;
+      for (const rec of store.shareTokens) {
+        if (await safeEqualText(candidateHash, rec.tokenHash)) {
+          if (rec.revokedAt !== null || (rec.expiresAt !== null && rec.expiresAt <= now)) {
+            matched = null;
+            break;
+          }
+          matched = rec;
+        }
+      }
+      if (matched) {
+        await kv.delete(`${KV_RATE_PREFIX}${clientKey}`);
+        cleanupExpiredSessions(store);
+        matched.useCount += 1;
+        matched.lastUsedAt = now;
+        const sessionToken = randomHex(32);
+        const defaultExpiry = now + SESSION_TTL_MS;
+        const expiresAt =
+          typeof matched.expiresAt === 'number'
+            ? Math.min(defaultExpiry, matched.expiresAt)
+            : defaultExpiry;
+        store.activeSessions[sessionToken] = {
+          role: 'guest',
+          scope: matched.scope,
+          shareTokenId: matched.id,
+          tokenLabel: matched.label,
+          expiresAt,
+        };
+        await saveAuthStore(kv, store);
+        return json(
+          {
+            role: 'guest',
+            scope: matched.scope,
+            sessionToken,
+            expiresAt,
+            tokenLabel: matched.label,
+          },
+          200,
+          [
+            makeCookieHeader(
+              request,
+              SESSION_COOKIE_NAME,
+              sessionToken,
+              Math.max(60, Math.floor((expiresAt - now) / 1000))
+            ),
+          ]
+        );
+      }
+    }
+
+    const remaining = await recordFailure(kv, clientKey);
+    return json(
+      {
+        error:
+          remaining > 0
+            ? `Mã token không hợp lệ, đã hết hạn hoặc đã bị thu hồi. Còn ${remaining} lần thử.`
+            : 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 5 phút.',
+      },
+      401
+    );
+  }
+
+  // 4. Đăng xuất / khóa phiên
+  if (method === 'POST' && path === '/api/auth/logout') {
+    const store = await loadAuthStore(kv);
+    const auth = request.headers.get('authorization');
+    const bearer = auth && auth.startsWith('Bearer ') ? auth.slice(7).trim() : null;
+    const cookieToken = parseCookies(request)[SESSION_COOKIE_NAME] || null;
+    let deleted = false;
+    if (bearer && store.activeSessions[bearer]) {
+      delete store.activeSessions[bearer];
+      deleted = true;
+    }
+    if (cookieToken && store.activeSessions[cookieToken]) {
+      delete store.activeSessions[cookieToken];
+      deleted = true;
+    }
+    if (deleted) await saveAuthStore(kv, store);
+    return json({ ok: true }, 200, [makeCookieHeader(request, SESSION_COOKIE_NAME, '', 0)]);
+  }
+
+  // Kiểm tra phiên cho các route cần đăng nhập
+  const authed = await requireSession(request, kv);
+  if (!authed) {
+    return json({ error: 'Phiên truy cập đã hết hạn hoặc token đã bị chủ sở hữu thu hồi.' }, 401);
+  }
+  const { session, store } = authed;
+
+  // 5. Đổi mã Chủ sở hữu
+  if (method === 'POST' && path === '/api/owner/rotate') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền đổi mã.' }, 403);
+    }
+    if (typeof env.OWNER_TOKEN === 'string' && env.OWNER_TOKEN.trim().length > 0) {
+      return json({ error: 'Mã chủ sở hữu hiện đang do biến môi trường OWNER_TOKEN quản lý.' }, 403);
+    }
+    const body = await readBody(request);
+    const currentToken = typeof body.currentToken === 'string' ? body.currentToken : '';
+    const newToken = typeof body.newToken === 'string' ? body.newToken.trim() : '';
+    if (!(await isOwnerTokenValid(env, store, currentToken))) {
+      return json({ error: 'Mã chủ sở hữu hiện tại không chính xác.' }, 401);
+    }
+    if (newToken.length < 6 || newToken.length > 128) {
+      return json({ error: 'Mã chủ sở hữu mới cần từ 6 đến 128 ký tự.' }, 400);
+    }
+    store.claimedOwnerHash = await hashOwnerToken(newToken);
+    for (const [k, s] of Object.entries(store.activeSessions)) {
+      if (s.role === 'owner') delete store.activeSessions[k];
+    }
+    const sessionToken = randomHex(32);
+    const expiresAt = Date.now() + SESSION_TTL_MS;
+    store.activeSessions[sessionToken] = {
+      role: 'owner',
+      scope: 'all',
+      shareTokenId: null,
+      expiresAt,
+    };
+    await saveAuthStore(kv, store);
+    return json(
+      { ok: true, sessionToken, expiresAt },
+      200,
+      [makeCookieHeader(request, SESSION_COOKIE_NAME, sessionToken, Math.floor(SESSION_TTL_MS / 1000))]
+    );
+  }
+
+  // 6. Danh sách token chia sẻ
+  if (method === 'GET' && path === '/api/owner/tokens') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền quản lý token chia sẻ.' }, 403);
+    }
+    const list = [...store.shareTokens]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(serializeShareToken);
+    return json({ tokens: list });
+  }
+
+  // 7. Tạo token chia sẻ mới
+  if (method === 'POST' && path === '/api/owner/tokens') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền tạo token chia sẻ.' }, 403);
+    }
+    const body = await readBody(request);
+    const rawLabel = typeof body.label === 'string' ? body.label.trim() : '';
+    const label = rawLabel.slice(0, 60) || 'Khách được mời';
+    const scope: TokenScope = body.scope === 'transfer' ? 'transfer' : 'all';
+    const durationKey =
+      typeof body.duration === 'string' && body.duration in DURATION_OPTIONS_MS
+        ? body.duration
+        : '24h';
+    const customTokenRaw = typeof body.customToken === 'string' ? body.customToken.trim() : '';
+
+    let rawTokenValue: string;
+    if (customTokenRaw.length > 0) {
+      if (customTokenRaw.length < 4 || customTokenRaw.length > 64) {
+        return json({ error: 'Mã token tùy chỉnh cần dài từ 4 đến 64 ký tự.' }, 400);
+      }
+      if (/\s/.test(customTokenRaw)) {
+        return json({ error: 'Mã token tùy chỉnh không được chứa khoảng trắng.' }, 400);
+      }
+      if (await isOwnerTokenValid(env, store, customTokenRaw)) {
+        return json({ error: 'Không được đặt token chia sẻ trùng với mã Chủ sở hữu.' }, 400);
+      }
+      rawTokenValue = customTokenRaw;
+    } else {
+      rawTokenValue = generateShareTokenValue(scope);
+    }
+
+    const tokenHash = await hmacSha256Hex(store.tokenPepperHex, rawTokenValue);
+    const now = Date.now();
+    for (const existing of store.shareTokens) {
+      const stillActive =
+        existing.revokedAt === null && (existing.expiresAt === null || existing.expiresAt > now);
+      if (stillActive && (await safeEqualText(existing.tokenHash, tokenHash))) {
+        return json({ error: 'Mã token này đang tồn tại và còn hiệu lực. Vui lòng chọn mã khác.' }, 409);
+      }
+    }
+
+    const durationMs = DURATION_OPTIONS_MS[durationKey];
+    const record: ShareTokenRecord = {
+      id: randomHex(8),
+      label,
+      hint: rawTokenValue.slice(-4),
+      scope,
+      tokenHash,
+      createdAt: now,
+      expiresAt: durationMs === null ? null : now + durationMs,
+      revokedAt: null,
+      useCount: 0,
+      lastUsedAt: null,
+    };
+    store.shareTokens.push(record);
+    await saveAuthStore(kv, store);
+    return json({ tokenValue: rawTokenValue, token: serializeShareToken(record) }, 201);
+  }
+
+  // 8. Thu hồi token chia sẻ
+  if (method === 'DELETE' && path.startsWith('/api/owner/tokens/')) {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền thu hồi token.' }, 403);
+    }
+    const id = decodeURIComponent(path.slice('/api/owner/tokens/'.length));
+    const record = store.shareTokens.find((t) => t.id === id);
+    if (!record) {
+      return json({ error: 'Không tìm thấy token cần thu hồi.' }, 404);
+    }
+    if (record.revokedAt === null) {
+      record.revokedAt = Date.now();
+    }
+    for (const [sessionKey, s] of Object.entries(store.activeSessions)) {
+      if (s.shareTokenId === id) delete store.activeSessions[sessionKey];
+    }
+    await saveAuthStore(kv, store);
+    return json({ token: serializeShareToken(record) });
+  }
+
+  // 9. Danh sách cổng
+  if (method === 'GET' && path === '/api/portals') {
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+    }
+    const overrides = await loadPortalOverrides(kv);
+    return json({ portals: PORTALS_DATA.map((p) => getMergedPortal(p, overrides)) });
+  }
+
+  // 10. Khôi phục toàn bộ cổng (Owner)
+  if (method === 'POST' && path === '/api/portals/reset-all') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền khôi phục toàn bộ cổng.' }, 403);
+    }
+    await savePortalOverrides(kv, {});
+    return json({ portals: PORTALS_DATA });
+  }
+
+  // 11. Khôi phục một cổng
+  if (method === 'POST' && path.startsWith('/api/portals/') && path.endsWith('/reset')) {
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+    }
+    const id = decodeURIComponent(
+      path.slice('/api/portals/'.length, path.length - '/reset'.length)
+    );
+    const base = PORTALS_DATA.find((p) => p.id === id);
+    if (!base) {
+      return json({ error: 'Không tìm thấy mã cổng cần khôi phục.' }, 404);
+    }
+    const overrides = await loadPortalOverrides(kv);
+    delete overrides[id];
+    await savePortalOverrides(kv, overrides);
+    return json({
+      portal: getMergedPortal(base, overrides),
+      portals: PORTALS_DATA.map((p) => getMergedPortal(p, overrides)),
+    });
+  }
+
+  // 12. Chỉnh sửa trạng thái một cổng
+  if (method === 'PATCH' && path.startsWith('/api/portals/')) {
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+    }
+    const id = decodeURIComponent(path.slice('/api/portals/'.length));
+    const base = PORTALS_DATA.find((p) => p.id === id);
+    if (!base) {
+      return json({ error: 'Không tìm thấy mã cổng cần chỉnh sửa.' }, 404);
+    }
+    const body = await readBody(request);
+    const overrides = await loadPortalOverrides(kv);
+    const nextOverride: PortalOverride = {
+      ...(overrides[id] || {}),
+      updatedAt: Date.now(),
+      updatedBy: getActorDisplayName(session),
+    };
+
+    if ('flagged' in body) {
+      if (typeof body.flagged !== 'boolean') {
+        return json({ error: 'Trạng thái Không OK không hợp lệ.' }, 400);
+      }
+      nextOverride.flagged = body.flagged;
+      if (!body.flagged && !('flagReason' in body)) nextOverride.flagReason = '';
+    }
+    if ('flagReason' in body) {
+      if (typeof body.flagReason !== 'string') {
+        return json({ error: 'Lý do Không OK không hợp lệ.' }, 400);
+      }
+      nextOverride.flagReason = body.flagReason.trim().slice(0, 200);
+    }
+    if ('rating' in body) {
+      if (typeof body.rating !== 'string' || !VALID_RATINGS.has(body.rating as PortalRating)) {
+        return json({ error: 'Mức xếp loại không hợp lệ.' }, 400);
+      }
+      nextOverride.rating = body.rating as PortalRating;
+    }
+    if ('rate' in body) {
+      if (typeof body.rate !== 'string') {
+        return json({ error: 'Tỷ lệ phần trăm không hợp lệ.' }, 400);
+      }
+      const normalized = normalizeRateInput(body.rate);
+      if (!normalized) {
+        return json({ error: 'Tỷ lệ phần trăm cần nằm trong khoảng 0 đến 100%.' }, 400);
+      }
+      nextOverride.rate = normalized;
+    }
+    if ('score' in body) {
+      if (typeof body.score !== 'string') {
+        return json({ error: 'Điểm tham khảo không hợp lệ.' }, 400);
+      }
+      const cleanedScore = body.score.trim().replace(',', '.');
+      const numScore = Number(cleanedScore);
+      if (!cleanedScore || !Number.isFinite(numScore) || numScore < 0 || numScore > 10) {
+        return json({ error: 'Điểm tham khảo cần nằm trong khoảng 0 đến 10.' }, 400);
+      }
+      nextOverride.score = String(Math.round(numScore * 10) / 10);
+    }
+    if ('note' in body) {
+      if (typeof body.note !== 'string') {
+        return json({ error: 'Ghi chú không hợp lệ.' }, 400);
+      }
+      nextOverride.note = body.note.trim().slice(0, 240) || 'Chưa có ghi chú';
+    }
+
+    overrides[id] = nextOverride;
+    await savePortalOverrides(kv, overrides);
+    return json({
+      portal: getMergedPortal(base, overrides),
+      portals: PORTALS_DATA.map((p) => getMergedPortal(p, overrides)),
+    });
+  }
+
+  // 13–15. Domain uy tín — cổng tổng duy nhất
+  if (path === '/api/config/official-domain') {
+    if (method === 'GET') {
+      if (session.scope === 'transfer' && session.role !== 'owner') {
+        return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+      }
+      const siteConfig = await loadSiteConfig(kv);
+      return json({ officialDomain: siteConfig.officialDomain });
+    }
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền cấu hình domain cổng tổng.' }, 403);
+    }
+    if (method === 'PUT') {
+      const body = await readBody(request);
+      const normalized = normalizeOfficialDomain(typeof body.domain === 'string' ? body.domain : '');
+      if (!normalized) {
+        return json(
+          { error: 'Domain không hợp lệ. Vui lòng nhập đúng tên miền (ví dụ: v79.com hoặc https://v79.com).' },
+          400
+        );
+      }
+      const siteConfig = await loadSiteConfig(kv);
+      siteConfig.officialDomain = {
+        domain: normalized.domain,
+        url: normalized.url,
+        label:
+          typeof body.label === 'string' && body.label.trim()
+            ? body.label.trim().slice(0, 80)
+            : 'Cổng tổng duy nhất',
+        note: typeof body.note === 'string' ? body.note.trim().slice(0, 200) : '',
+        updatedAt: Date.now(),
+      };
+      await saveSiteConfig(kv, siteConfig);
+      return json({ officialDomain: siteConfig.officialDomain });
+    }
+    if (method === 'DELETE') {
+      const siteConfig = await loadSiteConfig(kv);
+      siteConfig.officialDomain = null;
+      await saveSiteConfig(kv, siteConfig);
+      return json({ officialDomain: null });
+    }
+  }
+
+  // 16–18. Link Guard (bảo vệ đường dẫn gốc & domain phụ)
+  if (method === 'GET' && path === '/api/owner/link-guard') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền xem cấu hình đường dẫn.' }, 403);
+    }
+    const siteConfig = await loadSiteConfig(kv);
+    await saveSiteConfig(kv, siteConfig);
+    return json({ linkGuard: siteConfig.linkGuard });
+  }
+
+  if (method === 'PUT' && path === '/api/owner/link-guard') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền sửa cấu hình đường dẫn.' }, 403);
+    }
+    const body = await readBody(request);
+    const siteConfig = await loadSiteConfig(kv);
+    const slug = normalizeEntrySlug(
+      typeof body.entrySlug === 'string' ? body.entrySlug : siteConfig.linkGuard.entrySlug
+    );
+    if (!slug) {
+      return json(
+        {
+          error:
+            'Mã đường dẫn bí mật cần dài 6–48 ký tự, chỉ gồm chữ thường a-z, số 0-9, gạch nối (-) hoặc gạch dưới (_).',
+        },
+        400
+      );
+    }
+    const shareBase = normalizeShareBaseUrl(
+      typeof body.shareBaseUrl === 'string' ? body.shareBaseUrl : ''
+    );
+    if (shareBase === null) {
+      return json({ error: 'Domain thay thế không hợp lệ. Ví dụ đúng: https://tenmien-rieng.com' }, 400);
+    }
+    siteConfig.linkGuard = {
+      enabled: Boolean(body.enabled),
+      entrySlug: slug,
+      shareBaseUrl: shareBase,
+      updatedAt: Date.now(),
+    };
+    await saveSiteConfig(kv, siteConfig);
+    const gateSig = await expectedGateSignature(store.tokenPepperHex, siteConfig.linkGuard.entrySlug);
+    return json(
+      { linkGuard: siteConfig.linkGuard },
+      200,
+      [makeCookieHeader(request, GATE_COOKIE_NAME, gateSig, Math.floor(GATE_COOKIE_TTL_MS / 1000))]
+    );
+  }
+
+  if (method === 'POST' && path === '/api/owner/link-guard/rotate') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền đổi mã cửa bí mật.' }, 403);
+    }
+    const siteConfig = await loadSiteConfig(kv);
+    siteConfig.linkGuard = {
+      ...siteConfig.linkGuard,
+      entrySlug: generateEntrySlug(),
+      updatedAt: Date.now(),
+    };
+    await saveSiteConfig(kv, siteConfig);
+    const gateSig = await expectedGateSignature(store.tokenPepperHex, siteConfig.linkGuard.entrySlug);
+    return json(
+      { linkGuard: siteConfig.linkGuard },
+      200,
+      [makeCookieHeader(request, GATE_COOKIE_NAME, gateSig, Math.floor(GATE_COOKIE_TTL_MS / 1000))]
+    );
+  }
+
+  return json({ error: 'Không tìm thấy endpoint API.' }, 404);
+};

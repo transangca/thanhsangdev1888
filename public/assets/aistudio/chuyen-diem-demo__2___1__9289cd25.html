@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="vi">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chuyển điểm </title>
+  <style>
+    :root {
+      font-family: Arial, Helvetica, sans-serif;
+      color: #292d35;
+      background: #f5f5f6
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 26px 14px;
+      background: radial-gradient(circle at 50% 25%, #fff 0, #f3f3f4 65%, #ececee 100%)
+    }
+
+    .panel {
+      width: min(520px, 100%);
+      background: #fff;
+      border-radius: 23px;
+      box-shadow: 0 18px 42px #0002;
+      overflow: hidden
+    }
+
+    .brand {
+      height: 91px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border-bottom: 1px solid #e8e8eb
+    }
+
+    .xx {
+      font-weight: 900;
+      font-size: 32px;
+      letter-spacing: -2px;
+      color: #e01c44;
+      font-style: italic
+    }
+
+    .xx span {
+      color: #15151a
+    }
+
+    .sep {
+      height: 26px;
+      width: 1px;
+      background: #aaa
+    }
+
+    .abc {
+      font-size: 20px;
+      font-weight: 900;
+      font-style: italic;
+      color: #17171b
+    }
+
+    .abc strong {
+      color: #ce1935
+    }
+
+    main {
+      padding: 15px 28px 26px
+    }
+
+    h1 {
+      font-size: 29px;
+      letter-spacing: -.5px;
+      color: #dd1c2f;
+      text-align: center;
+      margin: 1px 0 19px;
+      font-weight: 900
+    }
+
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      background: #fafafc;
+      border: 1px solid #e3e4e9;
+      border-radius: 15px;
+      height: 59px;
+      padding: 0 15px;
+      margin-bottom: 13px;
+      transition: border-color .15s, box-shadow .15s
+    }
+
+    .field:focus-within {
+      border-color: #ef4555;
+      box-shadow: 0 0 0 3px #ee25321a
+    }
+
+    .field svg {
+      width: 21px;
+      height: 21px;
+      stroke: #77808b;
+      fill: none;
+      stroke-width: 1.8;
+      flex: none
+    }
+
+    input[type=text],
+    input[type=number] {
+      background: transparent;
+      border: 0;
+      outline: none;
+      min-width: 0;
+      width: 100%;
+      font: 15px Arial, sans-serif;
+      color: #24252a
+    }
+
+    input::placeholder {
+      color: #858993
+    }
+
+    input[type=number]::-webkit-inner-spin-button {
+      -webkit-appearance: none
+    }
+
+    .verify {
+      height: 65px;
+      background: #fafafc;
+      border: 1px solid #e3e4e9;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      margin-bottom: 13px;
+      font-size: 14px
+    }
+
+    .verify input {
+      accent-color: #ed2337;
+      width: 23px;
+      height: 23px;
+      cursor: pointer
+    }
+
+    .verify label {
+      cursor: pointer;
+      flex: 1
+    }
+
+    .verify small {
+      font-size: 10px;
+      font-weight: bold;
+      color: #758090;
+      letter-spacing: .5px
+    }
+
+    button.primary {
+      width: 100%;
+      height: 57px;
+      background: #e91e32;
+      border: 0;
+      border-radius: 13px;
+      color: #fff;
+      font-weight: 900;
+      font-size: 16px;
+      cursor: pointer;
+      box-shadow: 0 9px 17px #dd1e3040;
+      transition: transform .15s, background .15s
+    }
+
+    button.primary:hover {
+      background: #ca1427
+    }
+
+    button.primary:active {
+      transform: translateY(1px)
+    }
+
+    .note {
+      text-align: center;
+      margin: 15px 0 0;
+      color: #91939b;
+      font-size: 11px;
+      line-height: 1.5
+    }
+
+    .error {
+      min-height: 18px;
+      color: #d32035;
+      font-size: 12px;
+      margin: -4px 0 9px;
+      text-align: left
+    }
+
+    .error:empty {
+      display: none
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: #18181d94;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 10
+    }
+
+    .overlay.show {
+      display: flex
+    }
+
+    .modal {
+      width: min(425px, 100%);
+      background: white;
+      border-radius: 19px;
+      padding: 29px 25px;
+      text-align: center;
+      box-shadow: 0 18px 45px #0003;
+      animation: pop .2s ease-out
+    }
+
+    @keyframes pop {
+      from {
+        opacity: 0;
+        transform: scale(.96)
+      }
+
+      to {
+        opacity: 1;
+        transform: scale(1)
+      }
+    }
+
+    .check {
+      height: 57px;
+      width: 57px;
+      border-radius: 50%;
+      background: #e6f8ec;
+      color: #1a9852;
+      display: grid;
+      place-items: center;
+      margin: 0 auto 13px;
+      font-size: 32px;
+      font-weight: bold
+    }
+
+    .modal h2 {
+      font-size: 22px;
+      color: #138444;
+      margin: 0 0 11px
+    }
+
+    .modal p {
+      font-size: 15px;
+      line-height: 1.65;
+      color: #444a55;
+      margin: 0 0 22px;
+      overflow-wrap: anywhere
+    }
+
+    .modal strong {
+      color: #242731
+    }
+
+    .demo {
+      display: block;
+      margin-top: 11px;
+      font-size: 12px;
+      color: #9a5a19;
+      background: #fff4dc;
+      border-radius: 9px;
+      padding: 9px
+    }
+
+    @media(max-width:480px) {
+      main {
+        padding: 15px 18px 23px
+      }
+
+      h1 {
+        font-size: 24px
+      }
+
+      .brand {
+        height: 79px
+      }
+
+      .verify small {
+        display: none
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="panel">
+    <header class="brand" aria-label="XX8 và ABCVIP"><span class="xx">XX<span>8</span></span><span
+        class="sep"></span><span class="abc"><strong>ABC</strong>VIP</span></header>
+    <main>
+      <h1>XỬ LÝ CHUYỂN ĐIỂM</h1>
+      <form id="form" novalidate>
+        <div class="field"><svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="7" r="4" />
+            <path d="M4 22v-3a8 8 0 0 1 16 0v3" />
+          </svg><input id="sender" type="text" placeholder="Tài khoản gửi" aria-label="Tài khoản gửi" maxlength="60"
+            autocomplete="off" required /></div>
+        <div class="field"><svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="7" r="4" />
+            <path d="M4 22v-3a8 8 0 0 1 16 0v3" />
+          </svg><input id="receiver" type="text" placeholder="Tài khoản nhận" aria-label="Tài khoản nhận" maxlength="60"
+            autocomplete="off" required /></div>
+        <div class="field"><svg viewBox="0 0 24 24" aria-hidden="true">
+            <ellipse cx="12" cy="5" rx="8" ry="3" />
+            <path d="M4 5v14c0 1.7 16 1.7 16 0V5M4 12c0 1.7 16 1.7 16 0" />
+          </svg><input id="points" type="number" placeholder="Số điểm cần chuyển" aria-label="Số điểm cần chuyển"
+            min="1" step="1" required /></div>
+        <div class="verify"><input type="checkbox" id="confirm" /><label for="confirm">Tôi xác nhận thông tin đã
+            nhập</label><small>XÁC NHẬN</small></div>
+        <div class="error" id="error" role="alert" aria-live="polite"></div>
+        <button type="submit" class="primary">CHUYỂN ĐIỂM</button>
+      </form>
+      <p class="note">Đã Chuyển Thành Công</p>
+    </main>
+  </div>
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="success-title">
+    <div class="modal">
+      <div class="check" aria-hidden="true">✓</div>
+      <h2 id="success-title">Thông báo thành công</h2>
+      <p id="success-msg"></p>
+      <button class="primary" id="close" type="button">ĐÓNG</button>
+      <span class="demo">Vui Lòng Kiểm Tra Tài Khoản</span>
+    </div>
+  </div>
+  <script>
+    const form = document.getElementById('form');
+    const error = document.getElementById('error');
+    const overlay = document.getElementById('overlay');
+    const close = document.getElementById('close');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault(); error.textContent = '';
+      const sender = document.getElementById('sender').value.trim();
+      const receiver = document.getElementById('receiver').value.trim();
+      const raw = document.getElementById('points').value;
+      const points = Number(raw);
+      if (!sender || !receiver || !raw) { error.textContent = 'Vui lòng nhập đầy đủ tài khoản gửi, tài khoản nhận và số điểm.'; return; }
+      if (sender.toLowerCase() === receiver.toLowerCase()) { error.textContent = 'Tài khoản gửi và tài khoản nhận phải khác nhau.'; return; }
+      if (!Number.isSafeInteger(points) || points <= 0) { error.textContent = 'Số điểm phải là số nguyên dương hợp lệ.'; return; }
+      if (!document.getElementById('confirm').checked) { error.textContent = 'Vui lòng xác nhận thông tin trước khi tiếp tục.'; return; }
+      const msg = document.getElementById('success-msg'); msg.replaceChildren();
+      msg.append('Tài khoản ', strong(sender), ' đã chuyển thành công ', strong(points.toLocaleString('vi-VN') + ' điểm'), ' cho tài khoản ', strong(receiver), '.');
+      overlay.classList.add('show'); close.focus();
+    });
+    function strong(value) { const s = document.createElement('strong'); s.textContent = value; return s; }
+    function hide() { overlay.classList.remove('show'); document.getElementById('sender').focus(); }
+    close.addEventListener('click', hide);
+    overlay.addEventListener('click', e => { if (e.target === overlay) hide(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && overlay.classList.contains('show')) hide(); });
+  </script>
+</body>
+
+</html>

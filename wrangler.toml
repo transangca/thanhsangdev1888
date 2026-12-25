@@ -1,0 +1,9 @@
+name = "tra-cuu-cong"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "dist"
+
+# Khi triển khai trên Cloudflare Pages:
+# Vào Settings -> Functions -> KV namespace bindings -> Add binding:
+#   Variable name: APP_KV
+#   KV namespace: chọn KV bạn vừa tạo
+# (Tùy chọn) Vào Settings -> Environment variables để đặt bí mật OWNER_TOKEN.
