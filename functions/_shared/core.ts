@@ -17,6 +17,7 @@ export interface PortalRecord {
   flagReason?: string;
   updatedAt?: number;
   updatedBy?: string;
+  isCustom?: boolean;
 }
 
 export interface PortalOverride {
@@ -42,6 +43,15 @@ export interface LinkGuardConfig {
   enabled: boolean;
   entrySlug: string;
   shareBaseUrl: string;
+  updatedAt: number;
+}
+
+export interface PromoBannerConfig {
+  enabled: boolean;
+  imageUrl: string;
+  targetUrl: string;
+  domain: string;
+  title: string;
   updatedAt: number;
 }
 
@@ -78,6 +88,7 @@ export interface SiteConfigStore {
   version: 1;
   officialDomain: OfficialDomainConfig | null;
   linkGuard: LinkGuardConfig;
+  promoBanner: PromoBannerConfig | null;
 }
 
 export const SESSION_COOKIE_NAME = 'tcg_session';
@@ -223,6 +234,23 @@ export function normalizeOfficialDomain(raw: string): { domain: string; url: str
     if (!host || !host.includes('.') || host.startsWith('.') || host.endsWith('.')) return null;
     if (!/^[a-z0-9.-]+$/i.test(host)) return null;
     return { domain: host, url: parsed.toString() };
+  } catch {
+    return null;
+  }
+}
+
+export function normalizePromoImageUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 950_000 ? trimmed : null;
+  }
+  if (trimmed.length > 500 || /[\s<>'"`]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.hostname.includes('.')) return null;
+    return parsed.toString();
   } catch {
     return null;
   }
@@ -397,6 +425,22 @@ export async function loadSiteConfig(kv: KVNamespaceLike): Promise<SiteConfigSto
         parsed.linkGuard && typeof parsed.linkGuard.shareBaseUrl === 'string'
           ? normalizeShareBaseUrl(parsed.linkGuard.shareBaseUrl)
           : '';
+      const rawBanner = parsed.promoBanner;
+      let validBanner: PromoBannerConfig | null = null;
+      if (rawBanner && typeof rawBanner === 'object') {
+        const img = typeof rawBanner.imageUrl === 'string' ? normalizePromoImageUrl(rawBanner.imageUrl) : null;
+        const target = typeof rawBanner.targetUrl === 'string' ? normalizeOfficialDomain(rawBanner.targetUrl) : null;
+        if (img && target) {
+          validBanner = {
+            enabled: Boolean(rawBanner.enabled),
+            imageUrl: img,
+            targetUrl: target.url,
+            domain: target.domain,
+            title: typeof rawBanner.title === 'string' ? rawBanner.title.slice(0, 120) : '',
+            updatedAt: typeof rawBanner.updatedAt === 'number' ? rawBanner.updatedAt : Date.now(),
+          };
+        }
+      }
       return {
         version: 1,
         officialDomain: parsed.officialDomain ?? null,
@@ -409,6 +453,7 @@ export async function loadSiteConfig(kv: KVNamespaceLike): Promise<SiteConfigSto
               ? parsed.linkGuard.updatedAt
               : Date.now(),
         },
+        promoBanner: validBanner,
       };
     } catch {
       // Dùng cấu hình mặc định
@@ -423,6 +468,7 @@ export async function loadSiteConfig(kv: KVNamespaceLike): Promise<SiteConfigSto
       shareBaseUrl: '',
       updatedAt: Date.now(),
     },
+    promoBanner: null,
   };
 }
 
@@ -430,26 +476,61 @@ export async function saveSiteConfig(kv: KVNamespaceLike, config: SiteConfigStor
   await kv.put(KV_SITE_KEY, JSON.stringify(config));
 }
 
+export interface PortalsStore {
+  version: 1;
+  overrides: Record<string, PortalOverride>;
+  customPortals: PortalRecord[];
+}
+
+export function makePortalId(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+export async function loadPortalsStore(kv: KVNamespaceLike): Promise<PortalsStore> {
+  const raw = await kv.get(KV_PORTALS_KEY);
+  if (!raw) return { version: 1, overrides: {}, customPortals: [] };
+  try {
+    const parsed = JSON.parse(raw) as Partial<PortalsStore>;
+    const overrides =
+      parsed && parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {};
+    const customPortals = Array.isArray(parsed?.customPortals)
+      ? parsed.customPortals
+          .filter(
+            (item): item is PortalRecord =>
+              Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string')
+          )
+          .map((item) => ({ ...item, isCustom: true }))
+      : [];
+    return { version: 1, overrides, customPortals };
+  } catch {
+    return { version: 1, overrides: {}, customPortals: [] };
+  }
+}
+
+export async function savePortalsStore(kv: KVNamespaceLike, store: PortalsStore): Promise<void> {
+  await kv.put(KV_PORTALS_KEY, JSON.stringify({ ...store, version: 1 }));
+}
+
 export async function loadPortalOverrides(
   kv: KVNamespaceLike
 ): Promise<Record<string, PortalOverride>> {
-  const raw = await kv.get(KV_PORTALS_KEY);
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as { overrides?: Record<string, PortalOverride> };
-    return parsed && parsed.overrides && typeof parsed.overrides === 'object'
-      ? parsed.overrides
-      : {};
-  } catch {
-    return {};
-  }
+  return (await loadPortalsStore(kv)).overrides;
 }
 
 export async function savePortalOverrides(
   kv: KVNamespaceLike,
   overrides: Record<string, PortalOverride>
 ): Promise<void> {
-  await kv.put(KV_PORTALS_KEY, JSON.stringify({ version: 1, overrides }));
+  const current = await loadPortalsStore(kv);
+  await savePortalsStore(kv, { ...current, overrides });
 }
 
 export function getMergedPortal(
@@ -469,6 +550,10 @@ export function getMergedPortal(
     updatedAt: ov.updatedAt,
     updatedBy: ov.updatedBy,
   };
+}
+
+export function getAllMergedPortals(store: PortalsStore): PortalRecord[] {
+  return [...PORTALS_DATA, ...store.customPortals].map((p) => getMergedPortal(p, store.overrides));
 }
 
 export function cleanupExpiredSessions(store: AuthStore): boolean {

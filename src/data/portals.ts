@@ -13,6 +13,7 @@ export interface PortalRecord {
   flagReason?: string;
   updatedAt?: number;
   updatedBy?: string;
+  isCustom?: boolean;
 }
 
 export interface OfficialDomainConfig {
@@ -30,6 +31,15 @@ export interface LinkGuardConfig {
   updatedAt: number;
 }
 
+export interface PromoBannerConfig {
+  enabled: boolean;
+  imageUrl: string;
+  targetUrl: string;
+  domain: string;
+  title: string;
+  updatedAt: number;
+}
+
 export interface LookupHistoryEntry {
   id: string;
   portalId: string;
@@ -41,10 +51,18 @@ export interface LookupHistoryEntry {
   checkedAt: string;
 }
 
+export type LiveGridStyle = 'mesh' | 'dots' | 'diagonal';
+
 export interface AppSettings {
   theme: 'dark' | 'light';
   typewriterEffect: boolean;
   showDisclaimer: boolean;
+  sidebarCollapsed: boolean;
+  liveGrid: boolean;
+  liveGridStyle: LiveGridStyle;
+  liveGridOpacity: number;
+  liveDesaturate: number;
+  liveDim: number;
 }
 
 export type SortField = 'name' | 'rating' | 'score' | 'rate' | 'country';
@@ -68,6 +86,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   typewriterEffect: true,
   showDisclaimer: true,
+  sidebarCollapsed: false,
+  liveGrid: false,
+  liveGridStyle: 'mesh',
+  liveGridOpacity: 32,
+  liveDesaturate: 0,
+  liveDim: 0,
 };
 
 export function parseNumericValue(raw: string): number {

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { NodeNetworkBackdrop } from './NodeNetworkBackdrop';
 import {
   ShieldCheck,
   KeyRound,
@@ -181,6 +182,7 @@ export const TokenGate: React.FC<TokenGateProps> = ({
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col">
+      <NodeNetworkBackdrop theme={theme} />
       {/* Lớp nền kiến trúc tinh tế + quầng sáng vàng ấm */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="gate-grid absolute inset-0" />

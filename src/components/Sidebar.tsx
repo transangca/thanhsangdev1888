@@ -7,12 +7,24 @@ import {
   SlidersHorizontal,
   ShieldCheck,
   ArrowLeftRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Clapperboard,
 } from 'lucide-react';
 
-export type NavSection = 'overview' | 'check' | 'database' | 'transfer' | 'history' | 'settings';
+export type NavSection =
+  | 'overview'
+  | 'check'
+  | 'database'
+  | 'transfer'
+  | 'simulation'
+  | 'history'
+  | 'settings';
 
 interface SidebarProps {
   activeSection: NavSection;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   onSelect: (section: NavSection) => void;
   totalCount: number;
   historyCount: number;
@@ -32,12 +44,15 @@ const NAV_ITEMS: NavItemConfig[] = [
   { id: 'check', label: 'Kiểm tra cổng', shortLabel: 'Kiểm tra', icon: Search, group: 'main' },
   { id: 'database', label: 'Cơ sở dữ liệu', shortLabel: 'Dữ liệu', icon: Database, group: 'main' },
   { id: 'transfer', label: 'Chuyển điểm', shortLabel: 'Chuyển', icon: ArrowLeftRight, group: 'main' },
+  { id: 'simulation', label: 'Mô phỏng cảnh báo', shortLabel: 'Cảnh báo', icon: Clapperboard, group: 'main' },
   { id: 'history', label: 'Lịch sử tra cứu', shortLabel: 'Lịch sử', icon: History, group: 'main' },
   { id: 'settings', label: 'CH', shortLabel: 'CH', ariaLabel: 'CH — Cấu hình hệ thống', icon: SlidersHorizontal, group: 'system' },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeSection,
+  collapsed,
+  onToggleCollapse,
   onSelect,
   totalCount,
   historyCount,
@@ -60,9 +75,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         key={item.id}
         type="button"
         onClick={() => onSelect(item.id)}
+        title={collapsed ? item.label : undefined}
         aria-label={item.ariaLabel || item.label}
         aria-current={isActive ? 'page' : undefined}
-        className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] whitespace-nowrap ${
+        className={`w-full flex items-center ${
+          collapsed ? 'justify-center px-0' : 'justify-between px-3'
+        } gap-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] whitespace-nowrap ${
           isActive
             ? 'bg-[var(--surface-subtle)] text-[var(--accent-gold)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
@@ -70,9 +88,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <span className="flex items-center gap-3 min-w-0">
           <Icon className="w-4 h-4 shrink-0" />
-          <span className="truncate">{item.label}</span>
+          {!collapsed && <span className="truncate">{item.label}</span>}
         </span>
-        {countText !== null && (
+        {!collapsed && countText !== null && (
           <span className="font-mono-num text-[11px] text-[var(--text-muted)] shrink-0">
             {countText}
           </span>
@@ -83,31 +101,64 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Thanh điều hướng cố định trên máy tính */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-[var(--surface-sidebar)] border-r border-[var(--border-hairline)] z-20 px-4 py-6">
-        <button
-          type="button"
-          onClick={() => onSelect('overview')}
-          className="flex items-center gap-2.5 px-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] rounded-lg py-1"
+      {/* Thanh điều hướng cố định có thể đóng/mở trên máy tính */}
+      <aside
+        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-[var(--surface-sidebar)] border-r border-[var(--border-hairline)] z-20 py-5 transition-[width,padding] duration-200 ease-out overflow-hidden ${
+          collapsed ? 'lg:w-[72px] px-2.5' : 'lg:w-64 px-4'
+        }`}
+      >
+        <div
+          className={`flex items-center ${
+            collapsed ? 'flex-col gap-3' : 'justify-between gap-2'
+          }`}
         >
-          <ShieldCheck className="w-5 h-5 text-[var(--accent-gold)] shrink-0" />
-          <span className="font-display text-[17px] font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
-            Tra Cứu <span className="text-[var(--accent-gold)]">Cổng</span>
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={() => onSelect('overview')}
+            title="Tra Cứu Cổng"
+            className={`flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] rounded-lg py-1 ${
+              collapsed ? 'justify-center px-1' : 'px-2 min-w-0'
+            }`}
+          >
+            <ShieldCheck className="w-5 h-5 text-[var(--accent-gold)] shrink-0" />
+            {!collapsed && (
+              <span className="font-display text-[17px] font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap truncate">
+                Tra Cứu <span className="text-[var(--accent-gold)]">Cổng</span>
+              </span>
+            )}
+          </button>
 
-        <nav aria-label="Điều hướng chính" className="mt-9 flex-1 space-y-6">
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+            aria-label={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-transparent hover:border-[var(--border-hairline)] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+
+        <nav aria-label="Điều hướng chính" className="mt-8 flex-1 space-y-6">
           <div>
-            <p className="px-3 mb-2 text-[11px] font-medium text-[var(--text-muted)]">
-              Điều hướng chính
-            </p>
+            {!collapsed && (
+              <p className="px-3 mb-2 text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">
+                Điều hướng chính
+              </p>
+            )}
             <div className="space-y-1">{mainItems.map(renderDesktopButton)}</div>
           </div>
 
-          <div>
-            <p className="px-3 mb-2 text-[11px] font-medium text-[var(--text-muted)]">
-              Hệ thống
-            </p>
+          <div className={collapsed ? 'pt-3 border-t border-[var(--border-hairline)]' : ''}>
+            {!collapsed && (
+              <p className="px-3 mb-2 text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">
+                Hệ thống
+              </p>
+            )}
             <div className="space-y-1">{systemItems.map(renderDesktopButton)}</div>
           </div>
         </nav>
@@ -118,7 +169,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-label="Điều hướng di động"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--surface-sidebar)] border-t border-[var(--border-hairline)] px-1.5 py-1.5"
       >
-        <div className="grid grid-cols-6 gap-0.5">
+        <div className="grid grid-cols-7 gap-0.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;

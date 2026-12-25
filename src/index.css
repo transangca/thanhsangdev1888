@@ -306,3 +306,278 @@ body {
     animation: none !important;
   }
 }
+
+/* Lưới phủ dịu mắt khi chia sẻ màn hình */
+.live-mesh-pattern {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.22) 1px, transparent 1px),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 1px,
+      transparent 1px,
+      transparent 14px
+    );
+  background-size: 22px 22px, 22px 22px, auto;
+}
+
+.live-dots-pattern {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.34) 1.15px, transparent 1.15px),
+    radial-gradient(rgba(0, 0, 0, 0.22) 1px, transparent 1px);
+  background-size: 16px 16px, 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+.live-diagonal-pattern {
+  background-image: repeating-linear-gradient(
+    -35deg,
+    rgba(255, 255, 255, 0.18) 0px,
+    rgba(255, 255, 255, 0.18) 1px,
+    transparent 1px,
+    transparent 10px,
+    rgba(0, 0, 0, 0.14) 10px,
+    rgba(0, 0, 0, 0.14) 11px,
+    transparent 11px,
+    transparent 20px
+  );
+}
+
+@media print {
+  .live-shield-layer {
+    display: none !important;
+  }
+}
+
+/* Sân khấu mô phỏng cảnh báo (xúc xắc 3D CSS thuần, không thư viện ngoài) */
+.dice-stage-perspective {
+  perspective: 920px;
+}
+
+.dice-3d-cube {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  transform-style: preserve-3d;
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dice-3d-cube--sm {
+  width: 56px;
+  height: 56px;
+}
+
+.dice-3d-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  padding: 10px;
+  gap: 2px;
+  background: linear-gradient(145deg, #fffdf7 0%, #ede4d1 65%, #d6c8ad 100%);
+  border: 1.5px solid rgba(138, 108, 49, 0.42);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.85),
+    inset 0 -3px 6px rgba(90, 68, 30, 0.18);
+  backface-visibility: hidden;
+}
+
+.dice-3d-cube--flagged .dice-3d-face {
+  background: linear-gradient(145deg, #fff2f2 0%, #f8d2d2 65%, #eba8a8 100%);
+  border-color: rgba(217, 56, 72, 0.75);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.75),
+    inset 0 -3px 8px rgba(176, 32, 48, 0.25);
+}
+
+.dice-3d-face--front  { transform: rotateY(0deg) translateZ(34px); }
+.dice-3d-face--back   { transform: rotateY(180deg) translateZ(34px); }
+.dice-3d-face--right  { transform: rotateY(90deg) translateZ(34px); }
+.dice-3d-face--left   { transform: rotateY(-90deg) translateZ(34px); }
+.dice-3d-face--top    { transform: rotateX(90deg) translateZ(34px); }
+.dice-3d-face--bottom { transform: rotateX(-90deg) translateZ(34px); }
+
+.dice-pip {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  align-self: center;
+  justify-self: center;
+  background: radial-gradient(circle at 35% 35%, #2b303a 0%, #0d1117 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22);
+}
+
+.dice-pip--red {
+  background: radial-gradient(circle at 35% 35%, #ff5a67 0%, #b81d2d 100%);
+}
+
+@keyframes stageBowlGlow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(217, 179, 108, 0.28),
+      0 22px 60px rgba(0, 0, 0, 0.55),
+      inset 0 0 42px rgba(217, 179, 108, 0.08);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(217, 179, 108, 0.48),
+      0 26px 72px rgba(0, 0, 0, 0.65),
+      inset 0 0 60px rgba(217, 179, 108, 0.16);
+  }
+}
+
+.stage-bowl-ring {
+  animation: stageBowlGlow 4.5s ease-in-out infinite;
+}
+
+.stage-bowl-ring--alert {
+  box-shadow:
+    0 0 0 1px rgba(239, 68, 68, 0.55),
+    0 24px 68px rgba(127, 29, 29, 0.32),
+    inset 0 0 58px rgba(239, 68, 68, 0.16);
+}
+
+@keyframes scanBeam {
+  0%   { transform: translateY(-100%); opacity: 0; }
+  20%  { opacity: 0.7; }
+  80%  { opacity: 0.7; }
+  100% { transform: translateY(220%); opacity: 0; }
+}
+
+.stage-scan-beam {
+  animation: scanBeam 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-bowl-ring,
+  .stage-scan-beam {
+    animation: none !important;
+  }
+  .dice-3d-cube {
+    transition: none !important;
+  }
+}
+
+/* Hiệu ứng cao cấp cho khung Kiểm tra mã cổng thông tin */
+@keyframes checkBeamSlide {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+.check-card-shell {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    0 12px 34px -18px rgba(0, 0, 0, 0.28),
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+}
+
+.check-card-glow-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(217, 179, 108, 0.9) 45%,
+    rgba(74, 222, 128, 0.85) 75%,
+    transparent 100%
+  );
+  animation: checkBeamSlide 4.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.check-search-box:focus-within {
+  box-shadow: 0 0 0 3px rgba(217, 179, 108, 0.16), 0 10px 24px -14px rgba(217, 179, 108, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .check-card-glow-bar {
+    animation: none !important;
+    width: 100%;
+    opacity: 0.45;
+  }
+}
+
+/* Hiệu ứng đồng hồ tra cứu và dấu hoàn tất */
+@keyframes lookupDialSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lookupDialSpinRev {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes lookupBarShimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(360%);
+  }
+}
+
+@keyframes lookupCheckDraw {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes lookupRingBurst {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.26);
+    opacity: 0;
+  }
+}
+
+.lookup-dial-spin {
+  animation: lookupDialSpin 1.8s linear infinite;
+}
+
+.lookup-dial-spin-rev {
+  animation: lookupDialSpinRev 6.5s linear infinite;
+}
+
+.lookup-bar-shimmer {
+  animation: lookupBarShimmer 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.lookup-check-draw {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  animation: lookupCheckDraw 0.36s 0.08s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lookup-ring-burst {
+  animation: lookupRingBurst 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lookup-dial-spin,
+  .lookup-dial-spin-rev,
+  .lookup-bar-shimmer,
+  .lookup-ring-burst {
+    animation: none !important;
+  }
+  .lookup-check-draw {
+    animation: none !important;
+    stroke-dashoffset: 0;
+  }
+}
+

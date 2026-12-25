@@ -25,6 +25,7 @@ interface PortalRecord {
   flagReason?: string;
   updatedAt?: number;
   updatedBy?: string;
+  isCustom?: boolean;
 }
 
 interface PortalOverride {
@@ -41,6 +42,7 @@ interface PortalOverride {
 interface PersistedPortalsStore {
   version: 1;
   overrides: Record<string, PortalOverride>;
+  customPortals?: PortalRecord[];
 }
 
 interface OfficialDomainConfig {
@@ -55,6 +57,15 @@ interface LinkGuardConfig {
   enabled: boolean;
   entrySlug: string;
   shareBaseUrl: string;
+  updatedAt: number;
+}
+
+interface PromoBannerConfig {
+  enabled: boolean;
+  imageUrl: string;
+  targetUrl: string;
+  domain: string;
+  title: string;
   updatedAt: number;
 }
 
@@ -116,7 +127,9 @@ const PORTALS_STORE_PATH = process.env.PORTALS_STORE_PATH || path.resolve(proces
 const SITE_CONFIG_PATH = process.env.SITE_CONFIG_PATH || path.resolve(process.cwd(), '.data', 'site-config.json');
 const VALID_RATINGS = new Set<PortalRating>(['Tốt', 'Cao', 'Trung bình', 'Kém']);
 const portalOverrides = new Map<string, PortalOverride>();
+const customPortals = new Map<string, PortalRecord>();
 let officialDomainConfig: OfficialDomainConfig | null = null;
+let promoBannerConfig: PromoBannerConfig | null = null;
 const GATE_COOKIE_NAME = 'tcg_gate';
 const GATE_COOKIE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const STATIC_EXT_RE = /\.(js|mjs|ts|tsx|jsx|css|map|png|jpg|jpeg|webp|gif|svg|ico|woff|woff2|ttf|json|webmanifest|txt)$/i;
@@ -199,6 +212,23 @@ function normalizeOfficialDomain(raw: string): { domain: string; url: string } |
   }
 }
 
+function normalizePromoImageUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 950_000 ? trimmed : null;
+  }
+  if (trimmed.length > 500 || /[\s<>'"`]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function loadSiteConfig(): void {
   try {
     if (!fs.existsSync(SITE_CONFIG_PATH)) return;
@@ -206,6 +236,7 @@ function loadSiteConfig(): void {
     const parsed = JSON.parse(raw) as {
       officialDomain?: Partial<OfficialDomainConfig> | null;
       linkGuard?: Partial<LinkGuardConfig> | null;
+      promoBanner?: Partial<PromoBannerConfig> | null;
     };
     if (parsed.officialDomain && typeof parsed.officialDomain.url === 'string') {
       const normalized = normalizeOfficialDomain(parsed.officialDomain.url);
@@ -247,6 +278,32 @@ function loadSiteConfig(): void {
             : Date.now(),
       };
     }
+    if (parsed.promoBanner && typeof parsed.promoBanner === 'object') {
+      const img =
+        typeof parsed.promoBanner.imageUrl === 'string'
+          ? normalizePromoImageUrl(parsed.promoBanner.imageUrl)
+          : null;
+      const target =
+        typeof parsed.promoBanner.targetUrl === 'string'
+          ? normalizeOfficialDomain(parsed.promoBanner.targetUrl)
+          : null;
+      if (img && target) {
+        promoBannerConfig = {
+          enabled: Boolean(parsed.promoBanner.enabled),
+          imageUrl: img,
+          targetUrl: target.url,
+          domain: target.domain,
+          title:
+            typeof parsed.promoBanner.title === 'string'
+              ? parsed.promoBanner.title.slice(0, 120)
+              : '',
+          updatedAt:
+            typeof parsed.promoBanner.updatedAt === 'number'
+              ? parsed.promoBanner.updatedAt
+              : Date.now(),
+        };
+      }
+    }
   } catch (err) {
     console.warn('Could not load site config:', err);
   }
@@ -262,6 +319,7 @@ function saveSiteConfig(): void {
       version: 1,
       officialDomain: officialDomainConfig,
       linkGuard: linkGuardConfig,
+      promoBanner: promoBannerConfig,
     };
     const tempPath = `${SITE_CONFIG_PATH}.tmp`;
     fs.writeFileSync(tempPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
@@ -273,16 +331,53 @@ function saveSiteConfig(): void {
 
 loadSiteConfig();
 
+function findBasePortal(id: string): PortalRecord | undefined {
+  return PORTALS_DATA.find((p) => p.id === id) ?? customPortals.get(id);
+}
+
+function makePortalId(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
 function loadPortalsStore(): void {
   try {
     if (!fs.existsSync(PORTALS_STORE_PATH)) return;
     const raw = fs.readFileSync(PORTALS_STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<PersistedPortalsStore>;
+    customPortals.clear();
+    if (Array.isArray(parsed.customPortals)) {
+      for (const item of parsed.customPortals) {
+        if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.name !== 'string') {
+          continue;
+        }
+        const id = item.id.trim().toLowerCase();
+        if (!id || PORTALS_DATA.some((p) => p.id === id)) continue;
+        customPortals.set(id, {
+          id,
+          name: item.name.trim().slice(0, 40),
+          years: typeof item.years === 'string' && item.years.trim() ? item.years.trim().slice(0, 30) : 'Mới ra mắt',
+          country: typeof item.country === 'string' && item.country.trim() ? item.country.trim().slice(0, 60) : 'Quốc tế',
+          rating: item.rating && VALID_RATINGS.has(item.rating) ? item.rating : 'Trung bình',
+          score: typeof item.score === 'string' && item.score.trim() ? item.score.trim().slice(0, 10) : '7',
+          rate: typeof item.rate === 'string' && item.rate.trim() ? item.rate.trim().slice(0, 12) : '70%',
+          note: typeof item.note === 'string' && item.note.trim() ? item.note.trim().slice(0, 240) : 'Chưa có ghi chú',
+          isCustom: true,
+        });
+      }
+    }
     if (!parsed.overrides || typeof parsed.overrides !== 'object') return;
     portalOverrides.clear();
     for (const [id, entry] of Object.entries(parsed.overrides)) {
       if (!entry || typeof entry !== 'object') continue;
-      if (!PORTALS_DATA.some((p) => p.id === id)) continue;
+      if (!findBasePortal(id)) continue;
       const clean: PortalOverride = {
         updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now(),
         updatedBy: typeof entry.updatedBy === 'string' ? entry.updatedBy.slice(0, 60) : 'Người dùng',
@@ -310,7 +405,11 @@ function savePortalsStore(): void {
     for (const [id, value] of portalOverrides.entries()) {
       overridesObj[id] = value;
     }
-    const payload: PersistedPortalsStore = { version: 1, overrides: overridesObj };
+    const payload: PersistedPortalsStore = {
+      version: 1,
+      overrides: overridesObj,
+      customPortals: Array.from(customPortals.values()),
+    };
     const tempPath = `${PORTALS_STORE_PATH}.tmp`;
     fs.writeFileSync(tempPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tempPath, PORTALS_STORE_PATH);
@@ -336,7 +435,7 @@ function getMergedPortal(base: PortalRecord): PortalRecord {
 }
 
 function getMergedPortals(): PortalRecord[] {
-  return PORTALS_DATA.map(getMergedPortal);
+  return [...PORTALS_DATA, ...Array.from(customPortals.values())].map(getMergedPortal);
 }
 
 function getActorDisplayName(session?: SessionRecord): string {
@@ -766,7 +865,13 @@ function requireOwner(req: AuthedRequest, res: Response, next: NextFunction): vo
 async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '16kb' }));
+  app.use((req, res, next) => {
+    if (req.method === 'PUT' && req.path === '/api/config/promo-banner') {
+      next();
+      return;
+    }
+    express.json({ limit: '16kb' })(req, res, next);
+  });
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1051,6 +1156,101 @@ async function startServer(): Promise<void> {
     res.json({ portals: getMergedPortals() });
   });
 
+  // Thêm cổng mới (Admin và khách được cấp token/link toàn hệ thống)
+  app.post('/api/portals', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const rawName = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!rawName || rawName.length > 40) {
+      res.status(400).json({ error: 'Vui lòng nhập tên/mã cổng hợp lệ (1–40 ký tự).' });
+      return;
+    }
+    const id = makePortalId(rawName);
+    if (!id) {
+      res.status(400).json({ error: 'Mã cổng chỉ nên chứa chữ cái hoặc chữ số.' });
+      return;
+    }
+    if (findBasePortal(id)) {
+      res.status(409).json({ error: `Cổng "${rawName.toUpperCase()}" đã tồn tại trong danh sách.` });
+      return;
+    }
+
+    const ratingRaw = typeof body.rating === 'string' ? body.rating : 'Trung bình';
+    if (!VALID_RATINGS.has(ratingRaw as PortalRating)) {
+      res.status(400).json({ error: 'Mức xếp loại không hợp lệ.' });
+      return;
+    }
+
+    const normalizedRate = normalizeRateInput(typeof body.rate === 'string' ? body.rate : '70');
+    if (!normalizedRate) {
+      res.status(400).json({ error: 'Tỷ lệ phần trăm cần nằm trong khoảng 0 đến 100%.' });
+      return;
+    }
+
+    const cleanedScore = String(typeof body.score === 'string' ? body.score : '7').trim().replace(',', '.');
+    const numScore = Number(cleanedScore);
+    if (!cleanedScore || !Number.isFinite(numScore) || numScore < 0 || numScore > 10) {
+      res.status(400).json({ error: 'Điểm tham khảo cần nằm trong khoảng 0 đến 10.' });
+      return;
+    }
+
+    const created: PortalRecord = {
+      id,
+      name: rawName.toLowerCase(),
+      years: typeof body.years === 'string' && body.years.trim() ? body.years.trim().slice(0, 30) : 'Mới ra mắt',
+      country: typeof body.country === 'string' && body.country.trim() ? body.country.trim().slice(0, 60) : 'Quốc tế',
+      rating: ratingRaw as PortalRating,
+      score: String(Math.round(numScore * 10) / 10),
+      rate: normalizedRate,
+      note:
+        typeof body.note === 'string' && body.note.trim()
+          ? body.note.trim().slice(0, 240)
+          : ratingRaw === 'Tốt' || ratingRaw === 'Cao'
+            ? 'Độ nhả cao, độ bảo mật cao, thông tin nạp rút ổn định'
+            : ratingRaw === 'Kém'
+              ? 'Tỷ lệ trả thấp — khuyến nghị nên tránh'
+              : 'Mới cập nhật, nên theo dõi thêm',
+      isCustom: true,
+    };
+
+    customPortals.set(id, created);
+    portalOverrides.set(id, {
+      updatedAt: Date.now(),
+      updatedBy: getActorDisplayName(req.session),
+    });
+    savePortalsStore();
+
+    res.status(201).json({
+      portal: getMergedPortal(created),
+      portals: getMergedPortals(),
+    });
+  });
+
+  // Xóa cổng tự thêm (không xóa cổng mặc định)
+  app.delete('/api/portals/:id', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+    const id = String(req.params.id || '').trim().toLowerCase();
+    if (!customPortals.has(id)) {
+      res.status(404).json({ error: 'Chỉ có thể xóa các cổng được thêm mới.' });
+      return;
+    }
+    customPortals.delete(id);
+    portalOverrides.delete(id);
+    savePortalsStore();
+    res.json({ portals: getMergedPortals() });
+  });
+
   // Chỉnh sửa trạng thái cổng (Không OK / đánh giá / tỷ lệ / điểm / ghi chú) — đồng bộ cho mọi người có token/link
   app.patch('/api/portals/:id', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
@@ -1061,7 +1261,7 @@ async function startServer(): Promise<void> {
     }
 
     const id = String(req.params.id || '').trim();
-    const base = PORTALS_DATA.find((p) => p.id === id);
+    const base = findBasePortal(id);
     if (!base) {
       res.status(404).json({ error: 'Không tìm thấy mã cổng cần chỉnh sửa.' });
       return;
@@ -1156,7 +1356,7 @@ async function startServer(): Promise<void> {
     }
 
     const id = String(req.params.id || '').trim();
-    const base = PORTALS_DATA.find((p) => p.id === id);
+    const base = findBasePortal(id);
     if (!base) {
       res.status(404).json({ error: 'Không tìm thấy mã cổng cần khôi phục.' });
       return;
@@ -1219,6 +1419,64 @@ async function startServer(): Promise<void> {
     officialDomainConfig = null;
     saveSiteConfig();
     res.json({ officialDomain: null });
+  });
+
+  // Banner quảng cáo hiển thị trên đầu trang (mọi người có token/link hệ thống đều xem được)
+  app.get('/api/config/promo-banner', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+    res.json({ promoBanner: promoBannerConfig });
+  });
+
+  // Chỉ Chủ sở hữu: lưu / cập nhật banner quảng cáo kèm ảnh và domain đích
+  app.put(
+    '/api/config/promo-banner',
+    requireOwner,
+    express.json({ limit: '1.5mb' }),
+    (req, res) => {
+      const rawImage = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl : '';
+      const rawTarget = typeof req.body?.targetUrl === 'string' ? req.body.targetUrl : '';
+      const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+      const enabled = req.body?.enabled !== false;
+
+      const safeImage = normalizePromoImageUrl(rawImage);
+      if (!safeImage) {
+        res.status(400).json({
+          error: 'Ảnh banner không hợp lệ hoặc quá lớn. Vui lòng chọn ảnh PNG/JPG/WebP/GIF (dưới ~700KB sau nén) hoặc dán link ảnh https://.',
+        });
+        return;
+      }
+
+      const normalizedTarget = normalizeOfficialDomain(rawTarget);
+      if (!normalizedTarget) {
+        res.status(400).json({
+          error: 'Link domain đích không hợp lệ. Ví dụ: v79.com hoặc https://v79.com.',
+        });
+        return;
+      }
+
+      promoBannerConfig = {
+        enabled,
+        imageUrl: safeImage,
+        targetUrl: normalizedTarget.url,
+        domain: normalizedTarget.domain,
+        title: rawTitle.slice(0, 120),
+        updatedAt: Date.now(),
+      };
+      saveSiteConfig();
+      res.json({ promoBanner: promoBannerConfig });
+    }
+  );
+
+  // Chỉ Chủ sở hữu: xóa banner quảng cáo
+  app.delete('/api/config/promo-banner', requireOwner, (_req, res) => {
+    promoBannerConfig = null;
+    saveSiteConfig();
+    res.json({ promoBanner: null });
   });
 
   // Chỉ Chủ sở hữu: lấy cấu hình bảo vệ link gốc & domain chia sẻ thay thế

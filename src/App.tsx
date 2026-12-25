@@ -23,6 +23,11 @@ import {
   Loader2,
   Globe,
   ExternalLink,
+  Grid3x3,
+  EyeOff,
+  Eye,
+  BookOpenCheck,
+  ArrowRight,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
@@ -32,6 +37,7 @@ import {
   PortalRecord,
   OfficialDomainConfig,
   LinkGuardConfig,
+  PromoBannerConfig,
   PortalRating,
   LookupHistoryEntry,
   AppSettings,
@@ -57,12 +63,24 @@ import { PortalStatusManager } from './components/PortalStatusManager';
 import { OfficialDomainCard } from './components/OfficialDomainCard';
 import { LinkGuardCard } from './components/LinkGuardCard';
 import { TransferPoints } from './components/TransferPoints';
+import { ScamAwarenessDemo } from './components/ScamAwarenessDemo';
+import { CleanPresentationMode } from './components/CleanPresentationMode';
+import { NodeNetworkBackdrop } from './components/NodeNetworkBackdrop';
+import { PromoBannerCard } from './components/PromoBannerCard';
+import { LookupLoadingOverlay, LookupJob } from './components/LookupLoadingOverlay';
+import {
+  NotificationStack,
+  NotificationInput,
+  ToastItem,
+  ToastTone,
+} from './components/NotificationStack';
 
 const SECTION_LABELS: Record<NavSection, string> = {
   overview: 'Tổng quan',
   check: 'Kiểm tra cổng',
   database: 'Cơ sở dữ liệu',
   transfer: 'Chuyển điểm',
+  simulation: 'Mô phỏng cảnh báo',
   history: 'Lịch sử tra cứu',
   settings: 'CH',
 };
@@ -97,9 +115,10 @@ function RatingText({
 }
 
 export default function App() {
-  const [settings, setSettings] = useState<AppSettings>(() =>
-    loadFromStorage<AppSettings>(STORAGE_KEYS.settings, DEFAULT_SETTINGS)
-  );
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...loadFromStorage<Partial<AppSettings>>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
+  }));
   const [history, setHistory] = useState<LookupHistoryEntry[]>(() =>
     loadFromStorage<LookupHistoryEntry[]>(STORAGE_KEYS.history, [])
   );
@@ -115,6 +134,7 @@ export default function App() {
   const [gateNotice, setGateNotice] = useState<string | null>(null);
   const [portals, setPortals] = useState<PortalRecord[]>([]);
   const [officialDomain, setOfficialDomain] = useState<OfficialDomainConfig | null>(null);
+  const [promoBanner, setPromoBanner] = useState<PromoBannerConfig | null>(null);
   const [linkGuard, setLinkGuard] = useState<LinkGuardConfig | null>(null);
   const [portalsLoading, setPortalsLoading] = useState(false);
 
@@ -145,8 +165,18 @@ export default function App() {
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   const [selectedPortal, setSelectedPortal] = useState<PortalRecord | null>(null);
+  const [revealedPortalIds, setRevealedPortalIds] = useState<string[]>([]);
+  const [lookupJob, setLookupJob] = useState<LookupJob | null>(null);
+  const pendingLookupRef = useRef<{
+    portal?: PortalRecord;
+    notFoundQuery?: string;
+    suggestions?: PortalRecord[];
+  } | null>(null);
+  const lookupSeqRef = useRef(1);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [privacyCurtain, setPrivacyCurtain] = useState(false);
+  const [showCleanPresentation, setShowCleanPresentation] = useState(false);
+  const [notifications, setNotifications] = useState<ToastItem[]>([]);
 
   // Đổi mã token trong mục CH
   const [currentTokenInput, setCurrentTokenInput] = useState('');
@@ -158,7 +188,7 @@ export default function App() {
   const [rotatingToken, setRotatingToken] = useState(false);
 
   const checkInputRef = useRef<HTMLInputElement>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(1);
 
   // Đồng bộ giao diện tối / sáng với lớp dark trên <html>
   useEffect(() => {
@@ -241,6 +271,22 @@ export default function App() {
     }
   }, []);
 
+  const fetchPromoBanner = useCallback(async (token: string | null) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch('/api/config/promo-banner', {
+        credentials: 'include',
+        headers,
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { promoBanner?: PromoBannerConfig | null };
+      setPromoBanner(data.promoBanner ?? null);
+    } catch {
+      // Giữ trạng thái hiện có nếu mất kết nối tạm thời
+    }
+  }, []);
+
   const fetchLinkGuard = useCallback(async (token: string | null) => {
     try {
       const headers: Record<string, string> = {};
@@ -298,18 +344,20 @@ export default function App() {
     if (isAuthenticated && (userRole === 'owner' || sessionScope === 'all')) {
       void fetchProtectedPortals(sessionToken);
       void fetchOfficialDomain(sessionToken);
+      void fetchPromoBanner(sessionToken);
       if (userRole === 'owner') {
         void fetchLinkGuard(sessionToken);
       }
     }
-  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchLinkGuard]);
+  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner, fetchLinkGuard]);
 
-  // Tự động đồng bộ thay đổi cổng và domain cổng tổng giữa Admin và mọi người có token/link
+  // Tự động đồng bộ thay đổi cổng, banner và domain cổng tổng giữa Admin và mọi người có token/link
   useEffect(() => {
     if (!isAuthenticated || (userRole !== 'owner' && sessionScope !== 'all')) return;
     const syncAll = () => {
       void fetchProtectedPortals(sessionToken, true);
       void fetchOfficialDomain(sessionToken);
+      void fetchPromoBanner(sessionToken);
     };
     window.addEventListener('focus', syncAll);
     const interval = window.setInterval(syncAll, 15000);
@@ -317,7 +365,7 @@ export default function App() {
       window.removeEventListener('focus', syncAll);
       window.clearInterval(interval);
     };
-  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain]);
+  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner]);
 
   // Kiểm tra lại phiên khách khi quay lại tab để áp dụng thu hồi tức thì
   useEffect(() => {
@@ -337,6 +385,7 @@ export default function App() {
           setSessionScope('all');
           setPortals([]);
           setOfficialDomain(null);
+          setPromoBanner(null);
           setSelectedPortal(null);
           setGateNotice('Mã token chia sẻ của bạn đã bị chủ sở hữu thu hồi hoặc đã hết hạn.');
         }
@@ -356,6 +405,10 @@ export default function App() {
   // Phím tắt "/" để tập trung nhanh vào ô kiểm tra
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && privacyCurtain) {
+        setPrivacyCurtain(false);
+        return;
+      }
       if (
         isAuthenticated &&
         e.key === '/' &&
@@ -371,13 +424,59 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [activeSection, isAuthenticated]);
+  }, [activeSection, isAuthenticated, privacyCurtain]);
 
-  const showToast = (message: string) => {
-    setToast(message);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
-  };
+  const dismissNotification = useCallback((id: number) => {
+    setNotifications((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const showToast = useCallback((input: string | NotificationInput) => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    const createdAt = `${hh}:${mm}:${ss}`;
+
+    let payload: NotificationInput;
+    if (typeof input === 'string') {
+      const lower = input.toLowerCase();
+      const inferredTone: ToastTone =
+        lower.includes('không tìm thấy') || lower.includes('lỗi') || lower.includes('không thể')
+          ? 'danger'
+          : lower.includes('cảnh báo') || lower.includes('tạm')
+            ? 'warning'
+            : lower.includes('xóa')
+              ? 'info'
+              : 'success';
+      const inferredTitle =
+        inferredTone === 'danger'
+          ? 'Thông báo lưu ý'
+          : inferredTone === 'warning'
+            ? 'Cảnh báo hệ thống'
+            : inferredTone === 'info'
+              ? 'Đã cập nhật'
+              : 'Thao tác hoàn tất';
+      payload = {
+        title: inferredTitle,
+        message: input,
+        tone: inferredTone,
+        durationMs: inferredTone === 'danger' ? 4600 : 3800,
+      };
+    } else {
+      payload = input;
+    }
+
+    const nextItem: ToastItem = {
+      ...payload,
+      id: toastSeqRef.current++,
+      tone: payload.tone ?? 'info',
+      durationMs: payload.durationMs ?? 4800,
+      createdAt,
+    };
+
+    // Giữ tối đa 3 thông báo cùng lúc để giao diện luôn gọn gàng
+    setNotifications((prev) => [nextItem, ...prev].slice(0, 3));
+  }, []);
 
   const handleToggleTheme = () => {
     setSettings((s) => ({ ...s, theme: s.theme === 'dark' ? 'light' : 'dark' }));
@@ -395,6 +494,7 @@ export default function App() {
     setTokenLabel(undefined);
     setPortals([]);
     setOfficialDomain(null);
+    setPromoBanner(null);
     setLinkGuard(null);
     setSelectedPortal(null);
     setIsStandaloneTransfer(stayOnTransferUrl);
@@ -560,8 +660,11 @@ export default function App() {
     });
   }, [portals, tableSearch, countryFilter, ratingFilter, sortField, sortDirection]);
 
-  const openPortalResult = (portal: PortalRecord) => {
+  const finalizePortalResult = useCallback((portal: PortalRecord) => {
     setSelectedPortal(portal);
+    setRevealedPortalIds((prev) =>
+      prev.includes(portal.id) ? prev : [...prev, portal.id]
+    );
     setCheckFeedback(null);
     setIsSuggestOpen(false);
     setHistory((prev) => {
@@ -577,11 +680,96 @@ export default function App() {
       };
       return [entry, ...prev].slice(0, 40);
     });
+    const isCritical = isCriticalPortal(portal);
+    const tone: ToastTone =
+      isCritical || portal.rating === 'Kém'
+        ? 'danger'
+        : portal.rating === 'Trung bình'
+          ? 'warning'
+          : 'success';
+    const summaryText = [
+      `Mã cổng: ${portal.name.toUpperCase()}`,
+      `Đánh giá: ${portal.rating} (${portal.rate})`,
+      `Điểm tham khảo: ${portal.score}/10`,
+      `Quốc gia: ${portal.country}`,
+      ...(portal.flagged && portal.flagReason ? [`Lưu ý: ${portal.flagReason}`] : []),
+    ].join('\n');
+
+    showToast({
+      title: isCritical
+        ? `Cảnh báo rủi ro: ${portal.name.toUpperCase()}`
+        : `Kiểm tra hoàn tất: ${portal.name.toUpperCase()}`,
+      message: isCritical
+        ? portal.flagReason?.trim() ||
+          'Cổng đang có dấu hiệu rủi ro cao, khuyến nghị nên thận trọng.'
+        : portal.rating === 'Trung bình'
+          ? 'Mức ổn định ở ngưỡng trung bình, nên theo dõi thêm trước khi lựa chọn.'
+          : 'Đã đối chiếu đầy đủ hồ sơ và mở bảng kết quả chi tiết.',
+      meta: `${portal.rating} · ${portal.rate} · ${portal.score}/10 · ${portal.country}`,
+      country: portal.country,
+      tone,
+      durationMs: isCritical ? 6800 : 5200,
+      copyText: summaryText,
+    });
+  }, [showToast]);
+
+  const openPortalResult = (portal: PortalRecord) => {
+    setCheckFeedback(null);
+    setIsSuggestOpen(false);
+    setSelectedPortal(null);
+    const durationMs = 1500 + Math.floor(Math.random() * 1900); // 1.5s – 3.4s
+    pendingLookupRef.current = { portal };
+    setLookupJob({
+      id: lookupSeqRef.current++,
+      label: portal.name,
+      country: portal.country,
+      durationMs,
+      found: true,
+      rating: portal.rating,
+      rate: portal.rate,
+      flagged: Boolean(portal.flagged),
+    });
   };
+
+  const handleLookupComplete = useCallback(() => {
+    const pending = pendingLookupRef.current;
+    pendingLookupRef.current = null;
+    setLookupJob(null);
+    if (!pending) return;
+
+    if (pending.portal) {
+      finalizePortalResult(pending.portal);
+      return;
+    }
+
+    if (pending.notFoundQuery) {
+      const suggestionCount = pending.suggestions?.length ?? 0;
+      setCheckFeedback({
+        type: 'not-found',
+        message: `Không tìm thấy mã cổng "${pending.notFoundQuery}" trong danh sách hiện có.`,
+        suggestions: pending.suggestions ?? [],
+      });
+      showToast({
+        title: `Không tìm thấy "${pending.notFoundQuery.toUpperCase()}"`,
+        message:
+          suggestionCount > 0
+            ? `Đã hiển thị ${suggestionCount} gợi ý gần đúng ngay dưới ô tìm kiếm.`
+            : 'Vui lòng kiểm tra lại chính tả hoặc chọn trực tiếp từ danh sách cổng.',
+        tone: 'warning',
+        durationMs: 5000,
+      });
+    }
+  }, [finalizePortalResult, showToast]);
+
+  const handleLookupCancel = useCallback(() => {
+    pendingLookupRef.current = null;
+    setLookupJob(null);
+  }, []);
 
   const handleCheckSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const cleaned = checkQuery.trim().toLowerCase();
+    const trimmed = checkQuery.trim();
+    const cleaned = trimmed.toLowerCase();
     if (!cleaned) {
       setCheckFeedback({
         type: 'empty',
@@ -604,10 +792,17 @@ export default function App() {
     }
 
     setIsSuggestOpen(false);
-    setCheckFeedback({
-      type: 'not-found',
-      message: `Không tìm thấy mã cổng "${checkQuery.trim()}" trong danh sách hiện có.`,
+    setCheckFeedback(null);
+    const durationMs = 1300 + Math.floor(Math.random() * 600); // 1.3s – 1.9s
+    pendingLookupRef.current = {
+      notFoundQuery: trimmed,
       suggestions: partials.slice(0, 4),
+    };
+    setLookupJob({
+      id: lookupSeqRef.current++,
+      label: trimmed,
+      durationMs,
+      found: false,
     });
   };
 
@@ -695,6 +890,79 @@ export default function App() {
     );
   }
 
+  const liveDesaturate = Math.max(0, Math.min(100, Number(settings.liveDesaturate) || 0));
+  const liveDim = Math.max(0, Math.min(45, Number(settings.liveDim) || 0));
+  const liveGridOpacity = Math.max(10, Math.min(80, Number(settings.liveGridOpacity) || 32));
+  const liveGridPatternClass =
+    settings.liveGridStyle === 'dots'
+      ? 'live-dots-pattern'
+      : settings.liveGridStyle === 'diagonal'
+        ? 'live-diagonal-pattern'
+        : 'live-mesh-pattern';
+  const hasLiveFilter = liveDesaturate > 0 || liveDim > 0;
+  const isLiveShieldActive = Boolean(settings.liveGrid) || hasLiveFilter;
+
+  const renderLiveShield = () => (
+    <>
+      {isLiveShieldActive && (
+        <div
+          aria-hidden="true"
+          className="live-shield-layer pointer-events-none fixed inset-0 z-[55]"
+          style={
+            hasLiveFilter
+              ? {
+                  backdropFilter: `saturate(${100 - liveDesaturate}%) brightness(${100 - liveDim}%)`,
+                  WebkitBackdropFilter: `saturate(${100 - liveDesaturate}%) brightness(${100 - liveDim}%)`,
+                }
+              : undefined
+          }
+        >
+          {settings.liveGrid && (
+            <div
+              className={`absolute inset-0 ${liveGridPatternClass}`}
+              style={{ opacity: liveGridOpacity / 100 }}
+            />
+          )}
+        </div>
+      )}
+
+      {privacyCurtain && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Màn hình đang tạm che"
+          onClick={() => setPrivacyCurtain(false)}
+          className="live-shield-layer fixed inset-0 z-[70] flex items-center justify-center p-6 bg-[var(--surface-canvas)]/88 backdrop-blur-2xl cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-sm w-full text-center rounded-2xl bg-[var(--surface-panel)] border border-[var(--border-hairline)] p-6 space-y-4 cursor-default"
+          >
+            <div className="mx-auto w-11 h-11 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--accent-gold)]">
+              <EyeOff className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="font-display text-[17px] font-bold text-[var(--text-primary)]">
+                Đang tạm che màn hình
+              </h2>
+              <p className="text-[12.5px] text-[var(--text-muted)] leading-relaxed">
+                Nội dung phía sau đã được làm mờ để tránh lộ thông tin khi bạn trao đổi hoặc chuyển mục.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPrivacyCurtain(false)}
+              className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] text-[13px] font-semibold hover:brightness-105 transition-[filter]"
+            >
+              <Eye className="w-4 h-4" />
+              <span>Hiện lại màn hình (Esc)</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   // Chế độ tách tab riêng / toàn màn hình cho giao diện Chuyển điểm V79
   const isTransferOnlyGuest = userRole !== 'owner' && sessionScope === 'transfer';
   if (isStandaloneTransfer || isTransferOnlyGuest) {
@@ -716,14 +984,8 @@ export default function App() {
             }
           }}
         />
-        {toast && (
-          <div
-            role="status"
-            className="no-print fixed bottom-6 right-6 z-40 px-4 py-2.5 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[13px] font-medium text-[var(--text-primary)] animate-modal-in"
-          >
-            {toast}
-          </div>
-        )}
+        {renderLiveShield()}
+        <NotificationStack items={notifications} onDismiss={dismissNotification} />
       </MotionConfig>
     );
   }
@@ -731,21 +993,41 @@ export default function App() {
   const renderCheckCard = () => (
     <section
       aria-label="Biểu mẫu kiểm tra cổng"
-      className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl p-5 sm:p-7 space-y-5"
+      className="check-card-shell bg-[var(--surface-panel)]/90 backdrop-blur-md border border-[var(--border-hairline)] rounded-2xl p-5 sm:p-7 space-y-5"
     >
-      <div className="max-w-2xl">
-        <h2 className="font-display text-[17px] sm:text-[18px] font-semibold text-[var(--text-primary)]">
-          Kiểm tra mã cổng thông tin
-        </h2>
-        <p className="mt-1.5 text-[13px] text-[var(--text-muted)] leading-relaxed">
-          Nhập mã cổng hoặc chọn trực tiếp từ danh sách bên dưới kèm quốc kì từng quốc gia.
+      {/* Tia sáng mảnh trượt mượt dọc mép trên khung */}
+      <div aria-hidden="true" className="check-card-glow-bar" />
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3.5 max-w-2xl">
+          <div className="relative mt-0.5 w-10 h-10 rounded-xl bg-[var(--surface-subtle)] border border-[var(--accent-gold)]/35 flex items-center justify-center text-[var(--accent-gold)] shrink-0">
+            <span
+              aria-hidden="true"
+              className="gate-icon-ring absolute inset-0 rounded-xl border border-[var(--accent-gold)]/35 pointer-events-none"
+            />
+            <Search className="w-4 h-4 stroke-[2.25]" />
+          </div>
+          <div>
+            <h2 className="font-display text-[18px] sm:text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
+              Kiểm tra mã cổng thông tin
+            </h2>
+            <p className="mt-0.5 text-[13px] text-[var(--text-muted)] leading-relaxed">
+              Nhập mã cổng hoặc chọn trực tiếp từ danh sách bên dưới để kiểm tra.
+            </p>
+          </div>
+        </div>
+
+        <p className="text-[12px] text-[var(--text-muted)] font-mono-num whitespace-nowrap shrink-0 sm:text-right">
+          <span className="font-semibold text-[var(--accent-gold)]">{portals.length}</span> cổng
+          <span aria-hidden="true" className="mx-1.5">·</span>
+          <span className="font-semibold text-[var(--text-primary)]">{countries.length}</span> quốc gia
         </p>
       </div>
 
       <form onSubmit={handleCheckSubmit} className="relative">
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="check-search-box relative flex-1 min-w-0 rounded-xl transition-shadow duration-200">
+            <Search className="w-4 h-4 text-[var(--accent-gold)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={checkInputRef}
               type="text"
@@ -763,8 +1045,13 @@ export default function App() {
               }}
               placeholder="Nhập tên hoặc mã cổng (ví dụ: v79, e39, sunwin)..."
               autoComplete="off"
-              className="w-full h-11 pl-10 pr-10 rounded-lg text-[14px] bg-[var(--surface-canvas)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)] focus:ring-2 focus:ring-[var(--accent-gold)]/20 transition-colors"
+              className="w-full h-12 pl-11 pr-16 rounded-xl text-[14px] font-medium bg-[var(--surface-canvas)]/95 border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)] transition-colors"
             />
+            {!checkQuery && (
+              <kbd className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[11px] font-mono-num text-[var(--text-muted)] border border-[var(--border-hairline)] bg-[var(--surface-panel)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                /
+              </kbd>
+            )}
             {checkQuery && (
               <button
                 type="button"
@@ -775,15 +1062,15 @@ export default function App() {
                   checkInputRef.current?.focus();
                 }}
                 aria-label="Xóa nội dung nhập"
-                className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] absolute right-2.5 top-1/2 -translate-y-1/2"
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors absolute right-2.5 top-1/2 -translate-y-1/2"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
 
-            {/* Gợi ý tự động kèm quốc kì */}
+            {/* Gợi ý tự động (ẩn quốc kì và % trước khi kiểm tra) */}
             {isSuggestOpen && autocompleteMatches.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-1.5 z-30 bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-lg overflow-hidden divide-y divide-[var(--border-hairline)]">
+              <div className="absolute top-full left-0 right-0 mt-2 z-30 bg-[var(--surface-panel)]/95 backdrop-blur-md border border-[var(--border-hairline)] rounded-xl overflow-hidden divide-y divide-[var(--border-hairline)] shadow-xl animate-modal-in">
                 {autocompleteMatches.map((match) => (
                   <button
                     key={match.id}
@@ -793,22 +1080,14 @@ export default function App() {
                       setCheckQuery(match.name.toUpperCase());
                       openPortalResult(match);
                     }}
-                    className="w-full flex items-center justify-between gap-4 px-3.5 py-2.5 text-left hover:bg-[var(--surface-subtle)] transition-colors text-[13px]"
+                    className="w-full flex items-center justify-between gap-4 px-4 py-3 text-left hover:bg-[var(--surface-subtle)] transition-colors text-[13px]"
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <CountryFlag country={match.country} size="md" />
-                      <span className="font-display font-bold text-[var(--accent-gold)] uppercase shrink-0">
-                        {match.name}
-                      </span>
-                      <span className="text-[var(--text-muted)] truncate">
-                        {match.country}
-                      </span>
+                    <span className="font-display font-bold text-[var(--accent-gold)] uppercase truncate">
+                      {match.name}
                     </span>
-                    <span className="flex items-center gap-4 shrink-0">
-                      <RatingText rating={match.rating} critical={isCriticalPortal(match)} />
-                      <span className="font-mono-num font-semibold text-[var(--text-primary)] w-11 text-right">
-                        {match.rate}
-                      </span>
+                    <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-muted)] shrink-0">
+                      <span>Kiểm tra</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </span>
                   </button>
                 ))}
@@ -818,36 +1097,63 @@ export default function App() {
 
           <button
             type="submit"
-            className="h-11 px-6 rounded-lg text-[13px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 transition-[filter] duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent-gold)]"
+            className="gate-btn-sheen inline-flex items-center justify-center gap-2 h-12 px-7 rounded-xl text-[13.5px] font-bold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] shadow-[0_8px_22px_-10px_rgba(180,128,32,0.75)] hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent-gold)]"
           >
-            Kiểm tra ngay
+            <span>Kiểm tra ngay</span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
         </div>
       </form>
 
       {checkFeedback && (
-        <div className="p-3.5 rounded-lg bg-[var(--surface-subtle)] text-[13px]">
-          <p className="font-medium text-[var(--tone-bad)]">{checkFeedback.message}</p>
-          {checkFeedback.suggestions && checkFeedback.suggestions.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-[var(--text-secondary)]">
-              <span>Gợi ý gần đúng:</span>
-              {checkFeedback.suggestions.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => openPortalResult(item)}
-                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-gold)] hover:underline underline-offset-2 uppercase"
-                >
-                  <CountryFlag country={item.country} size="sm" />
-                  <span>{item.name}</span>
-                </button>
-              ))}
+        <div
+          role="alert"
+          className="rounded-xl bg-[var(--tone-bad-soft)] border border-[var(--tone-bad-border)] p-4 flex items-start gap-3 animate-modal-in"
+        >
+          <div className="w-8 h-8 rounded-lg bg-[var(--surface-panel)]/85 border border-[var(--tone-bad-border)] flex items-center justify-center text-[var(--tone-bad)] shrink-0 mt-0.5">
+            <AlertTriangle className="w-4 h-4 stroke-[2.2]" />
+          </div>
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-display text-[13px] font-bold text-[var(--tone-bad)]">
+                  {checkFeedback.type === 'empty'
+                    ? 'Chưa nhập mã cổng'
+                    : 'Không tìm thấy kết quả khớp'}
+                </p>
+                <p className="mt-0.5 text-[12.5px] text-[var(--text-secondary)]">
+                  {checkFeedback.message}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckFeedback(null)}
+                aria-label="Đóng thông báo tìm kiếm"
+                className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-panel)]/70 transition-colors shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-          )}
+            {checkFeedback.suggestions && checkFeedback.suggestions.length > 0 && (
+              <div className="pt-2 border-t border-[var(--tone-bad-border)]/50 flex flex-wrap items-center gap-2 text-[12px]">
+                <span className="text-[var(--text-muted)]">Gợi ý gần đúng:</span>
+                {checkFeedback.suggestions.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openPortalResult(item)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-hairline)] hover:border-[var(--accent-gold)] font-semibold text-[var(--accent-gold)] uppercase transition-colors"
+                  >
+                    <span>{item.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Bộ chọn quốc gia kèm quốc kì + Lưới nút chọn cổng có quốc kì */}
+      {/* Bộ lọc khu vực và lưới chọn cổng (ẩn lá cờ và % cho tới khi kiểm tra) */}
       <div className="pt-4 border-t border-[var(--border-hairline)] space-y-3.5">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc nút chọn cổng theo quốc gia">
           <button
@@ -866,57 +1172,34 @@ export default function App() {
               key={country}
               type="button"
               onClick={() => setCheckCountryQuickFilter(country)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1.5 rounded-lg text-[12px] font-medium border transition-colors whitespace-nowrap ${
                 checkCountryQuickFilter === country
                   ? 'bg-[var(--surface-subtle)] border-[var(--accent-gold)] text-[var(--accent-gold)]'
                   : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <CountryFlag country={country} size="sm" />
-              <span>{country}</span>
+              {country}
             </button>
           ))}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
-          {quickPickPortals.map((portal) => {
-            const isCritical = isCriticalPortal(portal);
-            return (
-              <button
-                key={portal.id}
-                type="button"
-                onClick={() => {
-                  setCheckQuery(portal.name.toUpperCase());
-                  openPortalResult(portal);
-                }}
-                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
-                  isCritical
-                    ? 'bg-[var(--tone-bad-soft)]/70 border-[var(--tone-bad-border)] hover:bg-[var(--tone-bad-soft)]'
-                    : 'bg-[var(--surface-canvas)] border-[var(--border-hairline)] hover:bg-[var(--surface-subtle)] hover:border-[var(--accent-gold)]'
-                }`}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <CountryFlag country={portal.country} size="sm" />
-                  <span className="font-display text-[12px] font-bold text-[var(--text-primary)] uppercase truncate">
-                    {portal.name}
-                  </span>
-                </span>
-                <span
-                  className={`font-mono-num text-[11px] font-semibold shrink-0 ${
-                    isCritical
-                      ? 'text-[var(--tone-bad)]'
-                      : portal.rating === 'Tốt'
-                        ? 'text-[var(--tone-good)]'
-                        : portal.rating === 'Cao'
-                          ? 'text-[var(--tone-high)]'
-                          : 'text-[var(--text-muted)]'
-                  }`}
-                >
-                  {portal.rate}
-                </span>
-              </button>
-            );
-          })}
+          {quickPickPortals.map((portal) => (
+            <button
+              key={portal.id}
+              type="button"
+              onClick={() => {
+                setCheckQuery(portal.name.toUpperCase());
+                openPortalResult(portal);
+              }}
+              className="group flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border text-left bg-[var(--surface-canvas)] border-[var(--border-hairline)] hover:bg-[var(--surface-subtle)] hover:border-[var(--accent-gold)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+            >
+              <span className="font-display text-[12.5px] font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-gold)] uppercase truncate transition-colors">
+                {portal.name}
+              </span>
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-55 group-hover:opacity-100 group-hover:text-[var(--accent-gold)] shrink-0 transition-[opacity,color]" />
+            </button>
+          ))}
         </div>
       </div>
     </section>
@@ -1032,14 +1315,13 @@ export default function App() {
                   key={c}
                   type="button"
                   onClick={() => setCountryFilter(c)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors whitespace-nowrap ${
                     countryFilter === c
                       ? 'bg-[var(--surface-subtle)] border-[var(--accent-gold)] text-[var(--accent-gold)]'
                       : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]'
                   }`}
                 >
-                  <CountryFlag country={c} size="sm" />
-                  <span>{c}</span>
+                  {c}
                 </button>
               ))}
               {hasActiveFilters && (
@@ -1148,17 +1430,19 @@ export default function App() {
                     ? getRatingHexColor('Kém', settings.theme)
                     : getRatingHexColor(portal.rating, settings.theme);
 
+                  const isRevealed = revealedPortalIds.includes(portal.id);
+
                   return (
                     <tr
                       key={portal.id}
                       onClick={() => openPortalResult(portal)}
                       className={`cursor-pointer transition-colors duration-100 hover:bg-[var(--surface-subtle)] ${
-                        isLowRate ? 'bg-[var(--tone-bad-soft)]/50' : ''
+                        isRevealed && isLowRate ? 'bg-[var(--tone-bad-soft)]/50' : ''
                       }`}
                     >
                       <td className="py-3 pl-5 sm:pl-6 pr-3 whitespace-nowrap">
                         <span className="inline-flex items-center gap-2">
-                          {isLowRate && (
+                          {isRevealed && isLowRate && (
                             <OctagonAlert
                               className="w-4 h-4 text-[var(--tone-bad)] shrink-0 stroke-[2.25]"
                               aria-label="Cảnh báo tỷ lệ thấp"
@@ -1167,7 +1451,7 @@ export default function App() {
                           <span className="font-display font-bold text-[var(--accent-gold)] uppercase">
                             {portal.name}
                           </span>
-                          {portal.flagged && (
+                          {isRevealed && portal.flagged && (
                             <span className="text-[11px] font-bold text-[var(--tone-bad)]">
                               Không OK
                             </span>
@@ -1178,45 +1462,65 @@ export default function App() {
                         {portal.years}
                       </td>
                       <td className="py-3 px-3 text-[var(--text-secondary)] whitespace-nowrap">
-                        <span className="inline-flex items-center gap-2">
-                          <CountryFlag country={portal.country} size="sm" />
-                          <span>{portal.country}</span>
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <RatingText rating={portal.rating} critical={isLowRate} />
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num text-[var(--text-primary)] whitespace-nowrap">
-                        {portal.score}/10
-                      </td>
-                      <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[230px] truncate">
-                        {portal.flagged && portal.flagReason ? (
-                          <span className="text-[var(--tone-bad)] font-medium">
-                            {portal.flagReason}
+                        {isRevealed ? (
+                          <span className="inline-flex items-center gap-2">
+                            <CountryFlag country={portal.country} size="sm" />
+                            <span>{portal.country}</span>
                           </span>
                         ) : (
-                          portal.note
+                          <span>{portal.country}</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {isRevealed ? (
+                          <RatingText rating={portal.rating} critical={isLowRate} />
+                        ) : (
+                          <span className="text-[12px] text-[var(--text-muted)]">
+                            Chưa kiểm tra
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono-num text-[var(--text-primary)] whitespace-nowrap">
+                        {isRevealed ? `${portal.score}/10` : '—'}
+                      </td>
+                      <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[230px] truncate">
+                        {isRevealed ? (
+                          portal.flagged && portal.flagReason ? (
+                            <span className="text-[var(--tone-bad)] font-medium">
+                              {portal.flagReason}
+                            </span>
+                          ) : (
+                            portal.note
+                          )
+                        ) : (
+                          <span className="text-[var(--text-muted)]">Bấm để kiểm tra</span>
                         )}
                       </td>
                       <td className="py-3 pl-3 pr-5 sm:pr-6 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-2.5">
-                          <div className="hidden sm:block w-16 h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden shrink-0">
-                            <div
-                              className="h-full rounded-full"
-                              style={{
-                                width: `${clampedRate}%`,
-                                backgroundColor: barColor,
-                              }}
-                            />
+                        {isRevealed ? (
+                          <div className="inline-flex items-center justify-end gap-2.5">
+                            <div className="hidden sm:block w-16 h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden shrink-0">
+                              <div
+                                className="h-full rounded-full"
+                                style={{
+                                  width: `${clampedRate}%`,
+                                  backgroundColor: barColor,
+                                }}
+                              />
+                            </div>
+                            <span
+                              className={`font-mono-num font-bold w-11 text-right ${
+                                isLowRate ? 'text-[var(--tone-bad)]' : 'text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {portal.rate}
+                            </span>
                           </div>
-                          <span
-                            className={`font-mono-num font-bold w-11 text-right ${
-                              isLowRate ? 'text-[var(--tone-bad)]' : 'text-[var(--text-primary)]'
-                            }`}
-                          >
-                            {portal.rate}
+                        ) : (
+                          <span className="text-[12px] font-medium text-[var(--accent-gold)]">
+                            Kiểm tra
                           </span>
-                        </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1231,7 +1535,10 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+      <div className="relative min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+        {/* Hiệu ứng chuyển động mạng lưới kiểu Node.js chạy xuyên suốt nền web */}
+        <NodeNetworkBackdrop theme={settings.theme} />
+
         <Sidebar
           activeSection={activeSection}
           onSelect={(section) => {
@@ -1240,11 +1547,19 @@ export default function App() {
           }}
           totalCount={portals.length}
           historyCount={history.length}
+          collapsed={Boolean(settings.sidebarCollapsed)}
+          onToggleCollapse={() =>
+            setSettings((s) => ({ ...s, sidebarCollapsed: !s.sidebarCollapsed }))
+          }
         />
 
-        <div className="lg:pl-64 pb-20 lg:pb-10">
-          {/* Thanh tiêu đề trên cùng: đổi giao diện sáng/tối nhanh & khóa phiên trên di động */}
-          <header className="app-topbar sticky top-0 z-10 h-14 px-4 sm:px-8 flex items-center justify-between gap-4 bg-[var(--surface-canvas)]/95 backdrop-blur-sm border-b border-[var(--border-hairline)]">
+        <div
+          className={`relative z-[1] transition-[padding] duration-200 ease-out pb-20 lg:pb-10 ${
+            settings.sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'
+          }`}
+        >
+          {/* Thanh tiêu đề trên cùng: lưới live nhanh, đổi giao diện sáng/tối & khóa phiên trên di động */}
+          <header className="app-topbar sticky top-0 z-10 h-14 px-4 sm:px-8 flex items-center justify-between gap-4 bg-[var(--surface-canvas)]/82 backdrop-blur-md border-b border-[var(--border-hairline)]">
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)] lg:hidden shrink-0" />
               <p className="text-[13px] text-[var(--text-muted)] truncate">
@@ -1257,6 +1572,45 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowCleanPresentation(true)}
+                title="Mở chế độ trình chiếu bài giảng sạch (chỉ chữ và sơ đồ, ẩn toàn bộ dữ liệu)"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold border border-[var(--accent-gold)]/60 text-[var(--accent-gold)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+              >
+                <BookOpenCheck className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Bài giảng sạch</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPrivacyCurtain(true)}
+                title="Làm mờ tạm toàn màn hình để tránh lộ thông tin (nhấn Esc để mở lại)"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Che tạm</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((s) => ({ ...s, liveGrid: !s.liveGrid }))
+                }
+                aria-pressed={Boolean(settings.liveGrid)}
+                title="Bật/tắt lưới phủ dịu mắt khi chia sẻ màn hình"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
+                  isLiveShieldActive
+                    ? 'border-[var(--accent-gold)] bg-[var(--surface-subtle)] text-[var(--accent-gold)]'
+                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
+                }`}
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {settings.liveGrid ? 'Đang bật lưới' : 'Lưới Live'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleTheme}
@@ -1292,6 +1646,40 @@ export default function App() {
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="max-w-[1220px] mx-auto px-4 sm:px-8 py-7 sm:py-9 space-y-6"
           >
+            {/* Banner quảng cáo trên đầu trang: khi có ảnh banner, domain tự hiện nổi bật ngay phía trên ảnh */}
+            {promoBanner && promoBanner.enabled && activeSection !== 'transfer' && (
+              <a
+                href={promoBanner.targetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Banner quảng cáo ${promoBanner.domain}`}
+                className="group block rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 backdrop-blur-sm transition-[border-color,transform] duration-200 hover:border-[var(--accent-gold)]"
+              >
+                <div className="px-4 sm:px-5 py-2.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/75">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Globe className="w-4 h-4 text-[var(--accent-gold)] shrink-0" />
+                    <span className="font-mono-num text-[13px] sm:text-[14px] font-bold text-[var(--accent-gold)] truncate">
+                      {promoBanner.domain}
+                    </span>
+                    {promoBanner.title && (
+                      <span className="hidden sm:inline text-[12.5px] font-medium text-[var(--text-secondary)] truncate">
+                        · {promoBanner.title}
+                      </span>
+                    )}
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-gold)] transition-colors whitespace-nowrap shrink-0">
+                    <span>Truy cập</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+                <img
+                  src={promoBanner.imageUrl}
+                  alt={promoBanner.title || promoBanner.domain}
+                  className="w-full max-h-[210px] sm:max-h-[240px] object-cover block"
+                />
+              </a>
+            )}
+
             {/* Tiêu đề trang */}
             <div>
               <h1 className="font-display text-[24px] sm:text-[28px] font-bold tracking-tight text-[var(--text-primary)] text-balance">
@@ -1299,6 +1687,7 @@ export default function App() {
                 {activeSection === 'check' && 'Kiểm tra nhanh mã cổng'}
                 {activeSection === 'database' && 'Cơ sở dữ liệu cổng thông tin'}
                 {activeSection === 'transfer' && 'Chuyển điểm V79'}
+                {activeSection === 'simulation' && 'Mô phỏng cảnh báo gian lận'}
                 {activeSection === 'history' && 'Lịch sử tra cứu gần đây'}
                 {activeSection === 'settings' && 'CH — Cấu hình và bảo mật token'}
               </h1>
@@ -1310,6 +1699,8 @@ export default function App() {
                     'Chọn cổng kèm quốc kì từng quốc gia hoặc nhập mã trực tiếp để xem tỷ lệ tham khảo.'}
                   {activeSection === 'database' &&
                     'Tìm kiếm, lọc theo quốc gia và sắp xếp toàn bộ hồ sơ cổng thông tin.'}
+                  {activeSection === 'simulation' &&
+                    'Hoạt ảnh tự chạy minh họa các kịch bản bẫy tâm lý và rào cản rút tiền để mọi người nhận diện và né tránh.'}
                   {activeSection === 'history' &&
                     'Danh sách các mã cổng bạn đã mở xem gần đây trên trình duyệt này.'}
                   {activeSection === 'settings' &&
@@ -1502,9 +1893,7 @@ export default function App() {
                               : 'bg-[var(--surface-panel)] border-[var(--tone-bad-border)] text-[var(--tone-bad)] hover:bg-[var(--tone-bad)] hover:text-white'
                           }`}
                         >
-                          <CountryFlag country={p.country} size="sm" />
                           <span className="uppercase">{p.name}</span>
-                          <span className="font-mono-num">{p.flagged ? 'Không OK' : p.rate}</span>
                         </button>
                       ))}
                     </div>
@@ -1590,6 +1979,9 @@ export default function App() {
                 onToggleStandalone={() => setIsStandaloneTransfer(true)}
               />
             )}
+
+            {/* Mục: MÔ PHỎNG CẢNH BÁO */}
+            {activeSection === 'simulation' && <ScamAwarenessDemo />}
 
             {/* Mục: LỊCH SỬ TRA CỨU */}
             {activeSection === 'history' && (
@@ -1698,6 +2090,18 @@ export default function App() {
             {/* Mục: CH (Domain cổng tổng, Chỉnh cổng Không OK, Cấu hình & Bảo mật token) */}
             {activeSection === 'settings' && (
               <div className="space-y-6 max-w-4xl">
+                {/* Banner quảng cáo hiển thị trên đầu trang kèm domain */}
+                <PromoBannerCard
+                  config={promoBanner}
+                  sessionToken={sessionToken}
+                  isOwner={userRole === 'owner'}
+                  onChange={setPromoBanner}
+                  onUnauthorized={() => {
+                    void handleLogout('Phiên truy cập đã hết hạn hoặc token đã bị thu hồi.');
+                  }}
+                  onNotify={showToast}
+                />
+
                 {/* Cấu hình domain uy tín — cổng tổng duy nhất */}
                 <OfficialDomainCard
                   config={officialDomain}
@@ -1730,6 +2134,243 @@ export default function App() {
                   }}
                   onNotify={showToast}
                 />
+
+                {/* Chế độ hiển thị khi Live / chia sẻ màn hình */}
+                <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl divide-y divide-[var(--border-hairline)]">
+                  <div className="px-5 sm:px-6 py-4 flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <Grid3x3 className="w-4 h-4 text-[var(--accent-gold)] mt-1 shrink-0" />
+                      <div>
+                        <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                          Chế độ hiển thị Live / bảo vệ mắt
+                        </h2>
+                        <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                          Phủ lớp lưới dịu nhẹ, giảm bão hòa màu và hạ độ sáng toàn giao diện khi chia sẻ màn hình hoặc lên live.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettings((s) => ({
+                            ...s,
+                            liveGrid: true,
+                            liveGridOpacity: 28,
+                            liveDesaturate: 0,
+                            liveDim: 0,
+                          }))
+                        }
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap"
+                      >
+                        Lưới nhẹ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettings((s) => ({
+                            ...s,
+                            liveGrid: true,
+                            liveGridOpacity: 42,
+                            liveDesaturate: 65,
+                            liveDim: 12,
+                          }))
+                        }
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap"
+                      >
+                        Lưới + giảm màu
+                      </button>
+                      {isLiveShieldActive && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings((s) => ({
+                              ...s,
+                              liveGrid: false,
+                              liveGridOpacity: DEFAULT_SETTINGS.liveGridOpacity,
+                              liveDesaturate: 0,
+                              liveDim: 0,
+                            }))
+                          }
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
+                        >
+                          Tắt hết
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        Bật lưới phủ màn hình
+                      </h3>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                        Thêm lớp lưới mảnh xuyên suốt (không cản thao tác bấm nút).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(settings.liveGrid)}
+                      onClick={() =>
+                        setSettings((s) => ({ ...s, liveGrid: !s.liveGrid }))
+                      }
+                      className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
+                        settings.liveGrid ? 'bg-[var(--accent-gold)]' : 'bg-[var(--border-hairline)]'
+                      }`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white transition-transform duration-150 ${
+                          settings.liveGrid ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="px-5 sm:px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-5">
+                    <label className="block space-y-2">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Độ đậm lưới
+                        </span>
+                        <span className="font-mono-num text-[var(--accent-gold)]">
+                          {liveGridOpacity}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={80}
+                        step={2}
+                        value={liveGridOpacity}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            liveGridOpacity: Number(e.target.value),
+                            liveGrid: true,
+                          }))
+                        }
+                        className="w-full accent-[var(--accent-gold)] cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="block space-y-2">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Giảm bão hòa màu
+                        </span>
+                        <span className="font-mono-num text-[var(--accent-gold)]">
+                          {liveDesaturate}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={liveDesaturate}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            liveDesaturate: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full accent-[var(--accent-gold)] cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="block space-y-2">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Giảm độ sáng dịu mắt
+                        </span>
+                        <span className="font-mono-num text-[var(--accent-gold)]">
+                          {liveDim}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={45}
+                        step={3}
+                        value={liveDim}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            liveDim: Number(e.target.value),
+                          }))
+                        }
+                        className="w-full accent-[var(--accent-gold)] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        Kiểu họa tiết phủ
+                      </h3>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                        Chọn mẫu phủ dịu mắt, hạn chế lóa khi quay hoặc chia sẻ màn hình.
+                      </p>
+                    </div>
+
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surface-canvas)] border border-[var(--border-hairline)] shrink-0 self-start sm:self-auto">
+                      {(
+                        [
+                          { id: 'mesh', label: 'Lưới ô' },
+                          { id: 'dots', label: 'Chấm mịn' },
+                          { id: 'diagonal', label: 'Sọc chéo' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setSettings((s) => ({
+                              ...s,
+                              liveGridStyle: opt.id,
+                              liveGrid: true,
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors whitespace-nowrap ${
+                            (settings.liveGridStyle || 'mesh') === opt.id
+                              ? 'bg-[var(--surface-subtle)] text-[var(--accent-gold)]'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="px-5 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--surface-canvas)]/50">
+                    <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">
+                      Lưu ý: lớp phủ và bộ lọc màu chỉ giúp dịu mắt và che thông tin tạm thời khi chia sẻ, không thể đảm bảo tránh vi phạm nguyên tắc của nền tảng phát trực tiếp.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setShowCleanPresentation(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 transition-[filter] whitespace-nowrap"
+                      >
+                        <BookOpenCheck className="w-3.5 h-3.5" />
+                        <span>Mở bài giảng sạch</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrivacyCurtain(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap"
+                      >
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>Che tạm ngay</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
 
                 <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl divide-y divide-[var(--border-hairline)]">
                   <div className="px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1973,6 +2614,13 @@ export default function App() {
           </motion.main>
         </div>
 
+        {/* Màn hình loading chuyên nghiệp 1–4s khi tra cứu mã cổng */}
+        <LookupLoadingOverlay
+          job={lookupJob}
+          onComplete={handleLookupComplete}
+          onCancel={handleLookupCancel}
+        />
+
         {/* Hộp thoại kết quả tra cứu */}
         <ResultModal
           portal={selectedPortal}
@@ -1982,15 +2630,16 @@ export default function App() {
           showDisclaimer={settings.showDisclaimer}
         />
 
-        {/* Thông báo ngắn góc màn hình */}
-        {toast && (
-          <div
-            role="status"
-            className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 px-4 py-2.5 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[13px] font-medium text-[var(--text-primary)] animate-modal-in"
-          >
-            {toast}
-          </div>
+        {showCleanPresentation && (
+          <CleanPresentationMode
+            onClose={() => setShowCleanPresentation(false)}
+          />
         )}
+
+        {renderLiveShield()}
+
+        {/* Hệ thống thông báo nổi chuyên nghiệp góc trên bên phải */}
+        <NotificationStack items={notifications} onDismiss={dismissNotification} />
       </div>
     </MotionConfig>
   );

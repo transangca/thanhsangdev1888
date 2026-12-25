@@ -14,27 +14,30 @@ import {
   extractSessionToken,
   generateEntrySlug,
   generateShareTokenValue,
+  getAllMergedPortals,
   getAuthMode,
   getMergedPortal,
   hashOwnerToken,
   hmacSha256Hex,
   isOwnerTokenValid,
   loadAuthStore,
-  loadPortalOverrides,
+  loadPortalsStore,
   loadSiteConfig,
   makeCookieHeader,
+  makePortalId,
   normalizeEntrySlug,
   normalizeOfficialDomain,
+  normalizePromoImageUrl,
   normalizeRateInput,
   normalizeShareBaseUrl,
   parseCookies,
   randomHex,
   safeEqualText,
   saveAuthStore,
-  savePortalOverrides,
+  savePortalsStore,
   saveSiteConfig,
 } from '../_shared/core';
-import type { PortalOverride, PortalRating, SessionRecord, ShareTokenRecord, TokenScope } from '../_shared/core';
+import type { PortalOverride, PortalRating, PortalRecord, SessionRecord, ShareTokenRecord, TokenScope } from '../_shared/core';
 import type { Env, KVNamespaceLike, PagesFunction } from '../_shared/types';
 
 function json(data: unknown, status = 200, cookies: string[] = []): Response {
@@ -481,8 +484,83 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    const overrides = await loadPortalOverrides(kv);
-    return json({ portals: PORTALS_DATA.map((p) => getMergedPortal(p, overrides)) });
+    const pStore = await loadPortalsStore(kv);
+    return json({ portals: getAllMergedPortals(pStore) });
+  }
+
+  // 9b. Thêm cổng mới
+  if (method === 'POST' && path === '/api/portals') {
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+    }
+    const body = await readBody(request);
+    const rawName = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!rawName || rawName.length > 40) {
+      return json({ error: 'Vui lòng nhập tên/mã cổng hợp lệ (1–40 ký tự).' }, 400);
+    }
+    const id = makePortalId(rawName);
+    if (!id) {
+      return json({ error: 'Mã cổng chỉ nên chứa chữ cái hoặc chữ số.' }, 400);
+    }
+    const pStore = await loadPortalsStore(kv);
+    if (PORTALS_DATA.some((p) => p.id === id) || pStore.customPortals.some((p) => p.id === id)) {
+      return json({ error: `Cổng "${rawName.toUpperCase()}" đã tồn tại trong danh sách.` }, 409);
+    }
+    const ratingRaw = typeof body.rating === 'string' ? body.rating : 'Trung bình';
+    if (!VALID_RATINGS.has(ratingRaw as PortalRating)) {
+      return json({ error: 'Mức xếp loại không hợp lệ.' }, 400);
+    }
+    const normalizedRate = normalizeRateInput(typeof body.rate === 'string' ? body.rate : '70');
+    if (!normalizedRate) {
+      return json({ error: 'Tỷ lệ phần trăm cần nằm trong khoảng 0 đến 100%.' }, 400);
+    }
+    const cleanedScore = String(typeof body.score === 'string' ? body.score : '7').trim().replace(',', '.');
+    const numScore = Number(cleanedScore);
+    if (!cleanedScore || !Number.isFinite(numScore) || numScore < 0 || numScore > 10) {
+      return json({ error: 'Điểm tham khảo cần nằm trong khoảng 0 đến 10.' }, 400);
+    }
+    const created: PortalRecord = {
+      id,
+      name: rawName.toLowerCase(),
+      years: typeof body.years === 'string' && body.years.trim() ? body.years.trim().slice(0, 30) : 'Mới ra mắt',
+      country: typeof body.country === 'string' && body.country.trim() ? body.country.trim().slice(0, 60) : 'Quốc tế',
+      rating: ratingRaw as PortalRating,
+      score: String(Math.round(numScore * 10) / 10),
+      rate: normalizedRate,
+      note:
+        typeof body.note === 'string' && body.note.trim()
+          ? body.note.trim().slice(0, 240)
+          : ratingRaw === 'Tốt' || ratingRaw === 'Cao'
+            ? 'Độ nhả cao, độ bảo mật cao, thông tin nạp rút ổn định'
+            : ratingRaw === 'Kém'
+              ? 'Tỷ lệ trả thấp — khuyến nghị nên tránh'
+              : 'Mới cập nhật, nên theo dõi thêm',
+      isCustom: true,
+    };
+    pStore.customPortals.push(created);
+    pStore.overrides[id] = {
+      updatedAt: Date.now(),
+      updatedBy: getActorDisplayName(session),
+    };
+    await savePortalsStore(kv, pStore);
+    return json({ portal: getMergedPortal(created, pStore.overrides), portals: getAllMergedPortals(pStore) }, 201);
+  }
+
+  // 9c. Xóa cổng tự thêm
+  if (method === 'DELETE' && path.startsWith('/api/portals/')) {
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+    }
+    const id = decodeURIComponent(path.slice('/api/portals/'.length)).toLowerCase();
+    const pStore = await loadPortalsStore(kv);
+    const idx = pStore.customPortals.findIndex((p) => p.id === id);
+    if (idx === -1) {
+      return json({ error: 'Chỉ có thể xóa các cổng được thêm mới.' }, 404);
+    }
+    pStore.customPortals.splice(idx, 1);
+    delete pStore.overrides[id];
+    await savePortalsStore(kv, pStore);
+    return json({ portals: getAllMergedPortals(pStore) });
   }
 
   // 10. Khôi phục toàn bộ cổng (Owner)
@@ -490,8 +568,10 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (session.role !== 'owner') {
       return json({ error: 'Chỉ chủ sở hữu mới có quyền khôi phục toàn bộ cổng.' }, 403);
     }
-    await savePortalOverrides(kv, {});
-    return json({ portals: PORTALS_DATA });
+    const pStore = await loadPortalsStore(kv);
+    pStore.overrides = {};
+    await savePortalsStore(kv, pStore);
+    return json({ portals: getAllMergedPortals(pStore) });
   }
 
   // 11. Khôi phục một cổng
@@ -502,16 +582,17 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     const id = decodeURIComponent(
       path.slice('/api/portals/'.length, path.length - '/reset'.length)
     );
-    const base = PORTALS_DATA.find((p) => p.id === id);
+    const pStore = await loadPortalsStore(kv);
+    const base =
+      PORTALS_DATA.find((p) => p.id === id) ?? pStore.customPortals.find((p) => p.id === id);
     if (!base) {
       return json({ error: 'Không tìm thấy mã cổng cần khôi phục.' }, 404);
     }
-    const overrides = await loadPortalOverrides(kv);
-    delete overrides[id];
-    await savePortalOverrides(kv, overrides);
+    delete pStore.overrides[id];
+    await savePortalsStore(kv, pStore);
     return json({
-      portal: getMergedPortal(base, overrides),
-      portals: PORTALS_DATA.map((p) => getMergedPortal(p, overrides)),
+      portal: getMergedPortal(base, pStore.overrides),
+      portals: getAllMergedPortals(pStore),
     });
   }
 
@@ -521,12 +602,14 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
     const id = decodeURIComponent(path.slice('/api/portals/'.length));
-    const base = PORTALS_DATA.find((p) => p.id === id);
+    const pStore = await loadPortalsStore(kv);
+    const base =
+      PORTALS_DATA.find((p) => p.id === id) ?? pStore.customPortals.find((p) => p.id === id);
     if (!base) {
       return json({ error: 'Không tìm thấy mã cổng cần chỉnh sửa.' }, 404);
     }
     const body = await readBody(request);
-    const overrides = await loadPortalOverrides(kv);
+    const overrides = pStore.overrides;
     const nextOverride: PortalOverride = {
       ...(overrides[id] || {}),
       updatedAt: Date.now(),
@@ -580,11 +663,11 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       nextOverride.note = body.note.trim().slice(0, 240) || 'Chưa có ghi chú';
     }
 
-    overrides[id] = nextOverride;
-    await savePortalOverrides(kv, overrides);
+    pStore.overrides[id] = nextOverride;
+    await savePortalsStore(kv, pStore);
     return json({
-      portal: getMergedPortal(base, overrides),
-      portals: PORTALS_DATA.map((p) => getMergedPortal(p, overrides)),
+      portal: getMergedPortal(base, pStore.overrides),
+      portals: getAllMergedPortals(pStore),
     });
   }
 
@@ -628,6 +711,54 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       siteConfig.officialDomain = null;
       await saveSiteConfig(kv, siteConfig);
       return json({ officialDomain: null });
+    }
+  }
+
+  // 15b. Banner quảng cáo hiển thị trên đầu trang
+  if (path === '/api/config/promo-banner') {
+    if (method === 'GET') {
+      if (session.scope === 'transfer' && session.role !== 'owner') {
+        return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+      }
+      const siteConfig = await loadSiteConfig(kv);
+      return json({ promoBanner: siteConfig.promoBanner });
+    }
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền cấu hình banner quảng cáo.' }, 403);
+    }
+    if (method === 'PUT') {
+      const body = await readBody(request);
+      const safeImage = normalizePromoImageUrl(typeof body.imageUrl === 'string' ? body.imageUrl : '');
+      if (!safeImage) {
+        return json(
+          { error: 'Ảnh banner không hợp lệ hoặc quá lớn. Vui lòng chọn ảnh PNG/JPG/WebP/GIF (dưới ~700KB sau nén) hoặc dán link ảnh https://.' },
+          400
+        );
+      }
+      const normalizedTarget = normalizeOfficialDomain(typeof body.targetUrl === 'string' ? body.targetUrl : '');
+      if (!normalizedTarget) {
+        return json(
+          { error: 'Link domain đích không hợp lệ. Ví dụ: v79.com hoặc https://v79.com.' },
+          400
+        );
+      }
+      const siteConfig = await loadSiteConfig(kv);
+      siteConfig.promoBanner = {
+        enabled: body.enabled !== false,
+        imageUrl: safeImage,
+        targetUrl: normalizedTarget.url,
+        domain: normalizedTarget.domain,
+        title: typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '',
+        updatedAt: Date.now(),
+      };
+      await saveSiteConfig(kv, siteConfig);
+      return json({ promoBanner: siteConfig.promoBanner });
+    }
+    if (method === 'DELETE') {
+      const siteConfig = await loadSiteConfig(kv);
+      siteConfig.promoBanner = null;
+      await saveSiteConfig(kv, siteConfig);
+      return json({ promoBanner: null });
     }
   }
 

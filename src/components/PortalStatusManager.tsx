@@ -8,6 +8,8 @@ import {
   Save,
   X,
   RefreshCw,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import {
   PortalRecord,
@@ -52,6 +54,18 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
   const [draftNote, setDraftNote] = useState('');
   const [draftFlagged, setDraftFlagged] = useState(false);
   const [draftReason, setDraftReason] = useState('');
+
+  // Biểu mẫu thêm cổng mới
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newCountry, setNewCountry] = useState('Việt Nam');
+  const [newYears, setNewYears] = useState('');
+  const [newRating, setNewRating] = useState<PortalRating>('Trung bình');
+  const [newRate, setNewRate] = useState('70');
+  const [newScore, setNewScore] = useState('7');
+  const [newNote, setNewNote] = useState('');
 
   const flaggedCount = useMemo(
     () => portals.filter((p) => Boolean(p.flagged)).length,
@@ -214,6 +228,94 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
     }
   };
 
+  const handleCreatePortal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
+      setError('Vui lòng nhập tên hoặc mã cổng mới.');
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/portals', {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildHeaders(true),
+        body: JSON.stringify({
+          name: trimmedName,
+          country: newCountry.trim(),
+          years: newYears.trim(),
+          rating: newRating,
+          rate: newRate.trim(),
+          score: newScore.trim(),
+          note: newNote.trim(),
+        }),
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        portal?: PortalRecord;
+        portals?: PortalRecord[];
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(data.portals)) {
+        setError(data.error || 'Không thể thêm cổng mới.');
+        return;
+      }
+      onPortalsChange(data.portals);
+      setNewName('');
+      setNewCountry('Việt Nam');
+      setNewYears('');
+      setNewRating('Trung bình');
+      setNewRate('70');
+      setNewScore('7');
+      setNewNote('');
+      setShowAddForm(false);
+      onNotify(
+        `Đã thêm cổng ${trimmedName.toUpperCase()} và đồng bộ cho mọi người.`
+      );
+    } catch {
+      setError('Lỗi kết nối máy chủ khi thêm cổng mới.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeletePortal = async (portal: PortalRecord) => {
+    setSavingId(portal.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/portals/${encodeURIComponent(portal.id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: buildHeaders(false),
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        portals?: PortalRecord[];
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(data.portals)) {
+        setError(data.error || 'Không thể xóa cổng tùy chỉnh.');
+        return;
+      }
+      onPortalsChange(data.portals);
+      setConfirmDeleteId(null);
+      setEditingId(null);
+      onNotify(`Đã xóa cổng ${portal.name.toUpperCase()} khỏi danh sách chung.`);
+    } catch {
+      setError('Lỗi kết nối máy chủ khi xóa cổng.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const handleResetAll = async () => {
     setSavingId('__all__');
     setError(null);
@@ -262,17 +364,42 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setShowAddForm((prev) => !prev);
+            }}
+            className={`inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap ${
+              showAddForm
+                ? 'bg-[var(--surface-subtle)] text-[var(--text-primary)] border border-[var(--border-hairline)]'
+                : 'bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105'
+            }`}
+          >
+            {showAddForm ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                <span>Đóng biểu mẫu</span>
+              </>
+            ) : (
+              <>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Thêm cổng mới</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] px-2.5 py-1 rounded-lg hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] px-2.5 py-1.5 rounded-lg hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Đồng bộ</span>
           </button>
 
-          {isOwner && portals.some((p) => p.updatedAt) && (
+          {isOwner && portals.some((p) => p.updatedAt && !p.isCustom) && (
             confirmResetAll ? (
               <span className="inline-flex items-center gap-2 text-[12px]">
                 <button
@@ -295,7 +422,7 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmResetAll(true)}
-                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] px-2.5 py-1 rounded-lg hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] px-2.5 py-1.5 rounded-lg hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Đặt lại gốc</span>
@@ -304,6 +431,158 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
           )}
         </div>
       </div>
+
+      {/* Biểu mẫu thêm cổng mới */}
+      {showAddForm && (
+        <form
+          onSubmit={(e) => void handleCreatePortal(e)}
+          className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/70 space-y-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
+              Thêm cổng thông tin mới
+            </h3>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Tự động đồng bộ cho mọi người dùng
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Tên / mã cổng *
+              </span>
+              <input
+                type="text"
+                required
+                maxLength={40}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Ví dụ: new88"
+                className="w-full h-9 px-3 rounded-lg text-[13px] bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)]"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Quốc gia
+              </span>
+              <input
+                type="text"
+                list="portal-country-list"
+                maxLength={60}
+                value={newCountry}
+                onChange={(e) => setNewCountry(e.target.value)}
+                placeholder="Việt Nam, Philippines..."
+                className="w-full h-9 px-3 rounded-lg text-[13px] bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)]"
+              />
+              <datalist id="portal-country-list">
+                <option value="Việt Nam" />
+                <option value="Philippines" />
+                <option value="Đài Loan" />
+                <option value="Campuchia" />
+                <option value="Malta" />
+                <option value="Anh Quốc" />
+                <option value="Singapore" />
+                <option value="Thái Lan" />
+                <option value="Curacao" />
+                <option value="Quốc tế" />
+              </datalist>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Thâm niên hoạt động
+              </span>
+              <input
+                type="text"
+                maxLength={30}
+                value={newYears}
+                onChange={(e) => setNewYears(e.target.value)}
+                placeholder="Ví dụ: 3 năm (mặc định: Mới ra mắt)"
+                className="w-full h-9 px-3 rounded-lg text-[13px] bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)]"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Mức đánh giá
+              </span>
+              <select
+                value={newRating}
+                onChange={(e) => setNewRating(e.target.value as PortalRating)}
+                className="w-full h-9 px-3 rounded-lg text-[13px] bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-gold)]"
+              >
+                {RATING_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Tỷ lệ (%)
+              </span>
+              <input
+                type="text"
+                value={newRate}
+                onChange={(e) => setNewRate(e.target.value)}
+                placeholder="0 - 100"
+                className="w-full h-9 px-3 rounded-lg text-[13px] font-mono-num bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-gold)]"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Điểm (0 - 10)
+              </span>
+              <input
+                type="text"
+                value={newScore}
+                onChange={(e) => setNewScore(e.target.value)}
+                placeholder="0 - 10"
+                className="w-full h-9 px-3 rounded-lg text-[13px] font-mono-num bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-gold)]"
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              Ghi chú hiển thị
+            </span>
+            <input
+              type="text"
+              maxLength={240}
+              value={newNote}
+              onChange={(e) => setNewNote(e.target.value)}
+              placeholder="Để trống sẽ tự điền theo mức đánh giá..."
+              className="w-full h-9 px-3 rounded-lg text-[13px] bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)]"
+            />
+          </label>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAddForm(false)}
+              className="px-3.5 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] transition-colors"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={creating}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[12px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{creating ? 'Đang thêm...' : 'Thêm vào danh sách'}</span>
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Bộ lọc và tìm kiếm */}
       <div className="px-5 sm:px-6 py-3.5 border-b border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -391,6 +670,11 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
                       <span className="font-mono-num text-[12px] text-[var(--text-secondary)]">
                         {portal.rate} · {portal.score}/10
                       </span>
+                      {portal.isCustom && (
+                        <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                          · Tự thêm
+                        </span>
+                      )}
                       {isFlagged && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--tone-bad)]">
                           <OctagonAlert className="w-3.5 h-3.5" />
@@ -549,16 +833,48 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div>
-                        {portal.updatedAt && (
-                          <button
-                            type="button"
-                            disabled={isSaving}
-                            onClick={() => void handleResetOne(portal)}
-                            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Khôi phục mặc định</span>
-                          </button>
+                        {portal.isCustom ? (
+                          confirmDeleteId === portal.id ? (
+                            <span className="inline-flex items-center gap-2 text-[12px]">
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => void handleDeletePortal(portal)}
+                                className="font-semibold text-[var(--tone-bad)] hover:underline whitespace-nowrap"
+                              >
+                                Xác nhận xóa cổng
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              >
+                                Hủy
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => setConfirmDeleteId(portal.id)}
+                              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Xóa cổng này</span>
+                            </button>
+                          )
+                        ) : (
+                          portal.updatedAt && (
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => void handleResetOne(portal)}
+                              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Khôi phục mặc định</span>
+                            </button>
+                          )
                         )}
                       </div>
 
