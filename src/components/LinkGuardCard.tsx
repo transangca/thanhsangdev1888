@@ -11,7 +11,7 @@ import {
   Trash2,
   Sparkles,
   AlertTriangle,
-} from 'lucide-react';
+} from './Icons3D';
 import { LinkGuardConfig, formatVietnameseDateTime } from '../data/portals';
 import { BouncingDots } from './BouncingDots';
 import type { TokenScope } from './TokenGate';

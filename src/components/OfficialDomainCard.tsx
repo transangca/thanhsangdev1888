@@ -7,7 +7,7 @@ import {
   Check,
   Save,
   Trash2,
-} from 'lucide-react';
+} from './Icons3D';
 import { OfficialDomainConfig, formatVietnameseDateTime } from '../data/portals';
 import { confirmSweetAlert } from '../utils/swal';
 import { BouncingDots } from './BouncingDots';

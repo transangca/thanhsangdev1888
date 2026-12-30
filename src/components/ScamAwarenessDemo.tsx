@@ -18,7 +18,7 @@ import {
   Eye,
   Shuffle,
   SlidersHorizontal,
-} from 'lucide-react';
+} from './Icons3D';
 
 interface ChapterConfig {
   id: number;

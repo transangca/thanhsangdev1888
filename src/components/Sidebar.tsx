@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  LayoutGrid,
+  Home3D,
   Search,
   Database,
   History,
@@ -13,7 +13,8 @@ import {
   UserCheck,
   Eye,
   EyeOff,
-} from 'lucide-react';
+  Icon3DBadge,
+} from './Icons3D';
 import { BrandLogo } from './BrandLogo';
 
 export type NavSection =
@@ -47,7 +48,7 @@ interface NavItemConfig {
 }
 
 const NAV_ITEMS: NavItemConfig[] = [
-  { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutGrid, group: 'main' },
+  { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: Home3D, group: 'main' },
   { id: 'check', label: 'Kiểm tra cổng', shortLabel: 'Cổng', icon: Search, group: 'main' },
   { id: 'account-check', label: 'Check tài khoản', shortLabel: 'Tài khoản', icon: UserCheck, group: 'main' },
   { id: 'database', label: 'Cơ sở dữ liệu', shortLabel: 'Dữ liệu', icon: Database, group: 'main' },
@@ -59,13 +60,13 @@ const NAV_ITEMS: NavItemConfig[] = [
 
 const TAB_SPRING = {
   type: 'spring' as const,
-  stiffness: 430,
+  stiffness: 420,
   damping: 34,
-  mass: 0.75,
+  mass: 0.78,
 };
 
 /**
- * Vòng tia lửa SVG trong suốt ở giữa, chỉ vẽ đúng đường viền bo tròn và chạy đều tốc độ.
+ * Tia sáng mảnh đỏ-trắng chạy quanh đúng đường viền bo tròn của mục menu.
  */
 function NavSparkBorder({
   id,
@@ -74,8 +75,9 @@ function NavSparkBorder({
   id: string;
   mobile?: boolean;
 }) {
-  const gradId = `nav-spark-grad-${id}${mobile ? '-m' : '-d'}`;
+  const gradId = `nav-spark-crimson-${id}${mobile ? '-m' : '-d'}`;
   const traceClass = mobile ? 'nav-spark-trace nav-spark-trace--mobile' : 'nav-spark-trace';
+  const radius = mobile ? '14' : '16';
 
   return (
     <motion.span
@@ -84,7 +86,7 @@ function NavSparkBorder({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.16 }}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 rounded-xl z-[5]"
+      className="pointer-events-none absolute inset-0 z-[5]"
     >
       <svg
         className="w-full h-full overflow-visible block"
@@ -93,57 +95,54 @@ function NavSparkBorder({
       >
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#dc2626" />
-            <stop offset="50%" stopColor="#f97316" />
-            <stop offset="100%" stopColor="#facc15" />
+            <stop offset="0%" stopColor="#ff2d46" />
+            <stop offset="50%" stopColor="#ff758f" />
+            <stop offset="100%" stopColor="#ffffff" />
           </linearGradient>
         </defs>
 
-        {/* Quầng lửa mềm bám dọc viền */}
         <rect
           x="0"
           y="0"
           width="100%"
           height="100%"
-          rx="12"
-          ry="12"
+          rx={radius}
+          ry={radius}
           pathLength={100}
           stroke={`url(#${gradId})`}
-          strokeWidth={mobile ? 3.2 : 4}
+          strokeWidth={mobile ? 2.6 : 3.2}
           strokeLinecap="round"
-          strokeDasharray="16 34"
+          strokeDasharray="14 36"
           className={`${traceClass} nav-spark-glow-svg`}
         />
 
-        {/* Dải lửa sắc nét chạy đều quanh viền */}
         <rect
           x="0"
           y="0"
           width="100%"
           height="100%"
-          rx="12"
-          ry="12"
+          rx={radius}
+          ry={radius}
           pathLength={100}
           stroke={`url(#${gradId})`}
-          strokeWidth={mobile ? 1.6 : 2}
+          strokeWidth={mobile ? 1.25 : 1.5}
           strokeLinecap="round"
-          strokeDasharray="16 34"
+          strokeDasharray="14 36"
           className={traceClass}
         />
 
-        {/* Đầu tia lửa vàng rực */}
         <rect
           x="0"
           y="0"
           width="100%"
           height="100%"
-          rx="12"
-          ry="12"
+          rx={radius}
+          ry={radius}
           pathLength={100}
-          stroke="#fde047"
-          strokeWidth={mobile ? 1.8 : 2.2}
+          stroke="#fff1f2"
+          strokeWidth={mobile ? 1.4 : 1.7}
           strokeLinecap="round"
-          strokeDasharray="3.5 46.5"
+          strokeDasharray="2.5 47.5"
           className={traceClass}
         />
       </svg>
@@ -180,106 +179,113 @@ export const Sidebar: React.FC<SidebarProps> = ({
           : null;
 
     return (
-      <motion.button
-        key={item.id}
-        type="button"
-        whileTap={{ scale: 0.97 }}
-        onClick={() => onSelect(item.id)}
-        onMouseEnter={() => setHoveredSection(item.id)}
-        onFocus={() => setHoveredSection(item.id)}
-        onBlur={() => setHoveredSection((curr) => (curr === item.id ? null : curr))}
-        title={collapsed ? item.label : undefined}
-        aria-label={item.ariaLabel || item.label}
-        aria-current={isActive ? 'page' : undefined}
-        className={`relative w-full flex items-center ${
-          collapsed ? 'justify-center px-0' : 'justify-between px-3'
-        } gap-3 py-2.5 rounded-xl text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] whitespace-nowrap cursor-pointer ${
-          isActive
-            ? 'font-semibold text-[var(--accent-gold)]'
-            : isHovered
-              ? 'font-semibold text-[var(--text-primary)]'
-              : 'font-medium text-[var(--text-secondary)]'
-        }`}
-      >
+      <div key={item.id} className={`relative ${collapsed ? 'px-2.5' : 'px-3.5'}`}>
+        {/* Thanh đỏ nhỏ nhô nhẹ sát mép trái sidebar theo đúng mẫu */}
         {isActive && (
           <motion.span
-            layoutId="desktop-nav-active-bg"
+            layoutId="desktop-nav-active-edge"
             transition={TAB_SPRING}
             aria-hidden="true"
-            className="ui-nav-active absolute inset-0 rounded-xl pointer-events-none"
+            className="nav-aurora-left-tab absolute left-0 top-1/2 -translate-y-1/2 w-[5px] h-7 rounded-r-full pointer-events-none z-20"
           />
         )}
 
-        {/* Tia lửa SVG chạy đều quanh đúng viền bo tròn của mục đang rê chuột hoặc đang chọn */}
-        {hasSpark && !isActive && (
-          <motion.span
-            layoutId="desktop-nav-spark-surface"
-            transition={TAB_SPRING}
-            aria-hidden="true"
-            className="nav-spark-surface absolute inset-0 rounded-xl pointer-events-none"
-          />
-        )}
-        {hasSpark && <NavSparkBorder id={item.id} />}
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.975 }}
+          onClick={() => onSelect(item.id)}
+          onMouseEnter={() => setHoveredSection(item.id)}
+          onFocus={() => setHoveredSection(item.id)}
+          onBlur={() => setHoveredSection((curr) => (curr === item.id ? null : curr))}
+          title={collapsed ? item.label : undefined}
+          aria-label={item.ariaLabel || item.label}
+          aria-current={isActive ? 'page' : undefined}
+          className={`relative w-full flex items-center ${
+            collapsed ? 'justify-center px-1.5' : 'justify-between px-2.5'
+          } gap-2.5 py-2 rounded-[16px] text-[13.5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff2d46] whitespace-nowrap cursor-pointer ${
+            isActive
+              ? 'font-bold text-[#9f1239] dark:text-white'
+              : isHovered
+                ? 'font-semibold text-[var(--text-primary)]'
+                : 'font-medium text-[var(--text-secondary)]'
+          }`}
+        >
+          {/* Nền đỏ aurora kính mờ kèm tia sáng phản chiếu mép trên */}
+          {isActive && (
+            <motion.span
+              layoutId="desktop-nav-active-bg"
+              transition={TAB_SPRING}
+              aria-hidden="true"
+              className="nav-aurora-pill absolute inset-0 rounded-[16px] pointer-events-none overflow-hidden"
+            >
+              <span className="nav-aurora-top-glint absolute top-[-1px] left-[18%] right-[22%] h-[2px]" />
+            </motion.span>
+          )}
 
-        {isActive && !collapsed && (
-          <motion.span
-            layoutId="desktop-nav-active-rail"
-            transition={TAB_SPRING}
-            aria-hidden="true"
-            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-gradient-to-b from-[#f97316] via-[var(--accent-gold)] to-[#f97316] pointer-events-none z-10"
-          />
-        )}
-        <span className="relative z-10 flex items-center gap-3 min-w-0">
-          <span
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors duration-150 ${
-              isActive
-                ? 'bg-[var(--accent-gold)]/16 text-[var(--accent-gold)]'
-                : isHovered
-                  ? 'bg-[#f97316]/12 text-[#ea580c] dark:text-[#fbbf24]'
-                  : 'bg-[var(--surface-subtle)]/55 text-[var(--text-muted)]'
-            }`}
-          >
-            <Icon
-              className={`w-4 h-4 shrink-0 ${isActive || isHovered ? 'stroke-[2.25]' : ''}`}
-            />
+          {hasSpark && !isActive && (
+            <motion.span
+              layoutId="desktop-nav-spark-surface"
+              transition={TAB_SPRING}
+              aria-hidden="true"
+              className="nav-aurora-pill--hover absolute inset-0 rounded-[16px] pointer-events-none overflow-hidden"
+            >
+              <span className="nav-aurora-top-glint absolute top-[-1px] left-[22%] right-[26%] h-[1.5px] opacity-80" />
+            </motion.span>
+          )}
+
+          {hasSpark && <NavSparkBorder id={item.id} />}
+
+          <span className="relative z-10 flex items-center gap-3 min-w-0">
+            <Icon3DBadge
+              tone={isActive || isHovered ? 'crimson' : 'dark-glass'}
+              size="md"
+              className="transition-transform duration-150"
+            >
+              <Icon
+                className={`w-[19px] h-[19px] ${
+                  isActive || isHovered ? 'text-white' : ''
+                }`}
+              />
+            </Icon3DBadge>
+            {!collapsed && <span className="truncate tracking-[-0.01em]">{item.label}</span>}
           </span>
-          {!collapsed && <span className="truncate">{item.label}</span>}
-        </span>
-        {!collapsed && countText !== null && (
-          <span
-            className={`relative z-10 font-mono-num text-[11px] px-1.5 py-0.5 rounded-md shrink-0 border transition-colors duration-150 ${
-              isActive
-                ? 'bg-[var(--accent-gold-bg)] border-[var(--accent-gold)]/35 text-[var(--accent-gold)] font-semibold'
-                : isHovered
-                  ? 'bg-[#f97316]/10 border-[#f97316]/35 text-[#ea580c] dark:text-[#fbbf24] font-semibold'
-                  : 'bg-[var(--surface-recessed)] border-[var(--border-hairline)] text-[var(--text-muted)]'
-            }`}
-          >
-            {countText}
-          </span>
-        )}
-      </motion.button>
+
+          {!collapsed && countText !== null && (
+            <span
+              className={`relative z-10 font-mono-num text-[11px] px-2 py-0.5 rounded-lg shrink-0 border transition-colors duration-150 ${
+                isActive
+                  ? 'bg-[#ff2d46]/18 border-[#ff5f70]/45 text-[#9f1239] dark:text-[#ffd6dc] font-semibold'
+                  : isHovered
+                    ? 'bg-[#ff2d46]/12 border-[#ff5f70]/35 text-[#be123c] dark:text-[#fda4af] font-semibold'
+                    : 'bg-[var(--surface-recessed)] border-[var(--border-hairline)] text-[var(--text-muted)]'
+              }`}
+            >
+              {countText}
+            </span>
+          )}
+        </motion.button>
+      </div>
     );
   };
 
   return (
     <>
-      {/* Thanh điều hướng cố định với chỉ báo tab trượt mượt */}
+      {/* Thanh điều hướng cố định kiểu crimson aurora + icon 3D squircle bóng */}
       <aside
-        className={`ui-sidebar hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 border-r border-[var(--border-hairline)] z-20 py-5 transition-[width,padding] duration-200 ease-out overflow-hidden ${
-          collapsed ? 'lg:w-[74px] px-2.5' : 'lg:w-[264px] px-4'
+        className={`ui-sidebar hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 border-r border-[var(--border-hairline)] z-20 py-5 transition-[width] duration-200 ease-out overflow-hidden ${
+          collapsed ? 'lg:w-[76px]' : 'lg:w-[272px]'
         }`}
       >
         <div
           className={`flex items-center pb-4 border-b border-[var(--border-hairline)] ${
-            collapsed ? 'flex-col gap-2.5' : 'justify-between gap-2'
+            collapsed ? 'mx-2.5 flex-col gap-2.5' : 'mx-3.5 justify-between gap-2'
           }`}
         >
           <button
             type="button"
             onClick={() => onSelect('overview')}
             title="Tra Cứu Cổng"
-            className={`flex items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] rounded-xl py-1 cursor-pointer ${
+            className={`flex items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff2d46] rounded-xl py-1 cursor-pointer ${
               collapsed ? 'justify-center px-1' : 'px-0.5 min-w-0'
             }`}
           >
@@ -302,9 +308,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title={hideLogo ? 'Hiện logo' : 'Ẩn logo'}
               aria-label={hideLogo ? 'Hiện logo' : 'Ẩn logo'}
               aria-pressed={hideLogo}
-              className={`ui-pill-btn inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] cursor-pointer ${
+              className={`ui-pill-btn inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff2d46] cursor-pointer ${
                 hideLogo
-                  ? 'text-[var(--accent-gold)] border-[var(--accent-gold)]/55'
+                  ? 'text-[#ff3b4e] border-[#ff3b4e]/55'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -320,7 +326,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={onToggleCollapse}
               title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
               aria-label={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-              className="ui-pill-btn inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] cursor-pointer"
+              className="ui-pill-btn inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff2d46] cursor-pointer"
             >
               {collapsed ? (
                 <PanelLeftOpen className="w-3.5 h-3.5" />
@@ -332,34 +338,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <nav
-          aria-label="Điều hướng chính"
+          aria-label="Menu chức năng"
           onMouseLeave={() => setHoveredSection(null)}
-          className="mt-6 flex-1 space-y-6"
+          className="mt-6 flex-1 space-y-6 overflow-y-auto"
         >
           <div>
             {!collapsed && (
-              <p className="px-3 mb-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)] whitespace-nowrap">
-                Điều hướng chính
-              </p>
+              <div className="px-5 mb-3 flex items-center gap-2.5">
+                <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)] whitespace-nowrap">
+                  Menu chức năng
+                </p>
+                <span
+                  aria-hidden="true"
+                  className="flex-1 h-px bg-gradient-to-r from-[var(--border-strong)]/80 to-transparent"
+                />
+              </div>
             )}
-            <div className="space-y-1">{mainItems.map(renderDesktopButton)}</div>
+            <div className="space-y-1.5">{mainItems.map(renderDesktopButton)}</div>
           </div>
 
-          <div className="pt-4 border-t border-[var(--border-hairline)]">
+          <div className="pt-2">
             {!collapsed && (
-              <p className="px-3 mb-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)] whitespace-nowrap">
-                Hệ thống
-              </p>
+              <div className="px-5 mb-3 flex items-center gap-2.5">
+                <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)] whitespace-nowrap">
+                  Hệ thống
+                </p>
+                <span
+                  aria-hidden="true"
+                  className="flex-1 h-px bg-gradient-to-r from-[var(--border-strong)]/80 to-transparent"
+                />
+              </div>
             )}
-            <div className="space-y-1">{systemItems.map(renderDesktopButton)}</div>
+            <div className="space-y-1.5">{systemItems.map(renderDesktopButton)}</div>
           </div>
         </nav>
       </aside>
 
-      {/* Thanh tab dưới cùng trên di động với hiệu ứng trượt mượt kiểu ứng dụng điện thoại */}
+      {/* Thanh tab dưới cùng trên di động đồng bộ icon 3D squircle và hiệu ứng aurora đỏ */}
       <nav
         aria-label="Điều hướng di động"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--surface-sidebar)]/94 backdrop-blur-xl border-t border-[var(--border-hairline)] px-1.5 py-1.5 overflow-x-auto"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--surface-sidebar)]/95 backdrop-blur-xl border-t border-[var(--border-hairline)] px-1.5 py-1.5 overflow-x-auto"
       >
         <div className="flex items-stretch gap-1 min-w-max">
           {NAV_ITEMS.map((item) => {
@@ -373,9 +391,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onSelect(item.id)}
                 aria-label={item.ariaLabel || item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-1 min-w-[60px] flex-1 min-h-[46px] px-2 rounded-xl text-[10px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center gap-1 min-w-[64px] flex-1 min-h-[54px] px-2 py-1.5 rounded-[14px] text-[10px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff2d46] cursor-pointer ${
                   isActive
-                    ? 'text-[var(--accent-gold)]'
+                    ? 'text-[#be123c] dark:text-white'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -385,20 +403,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       layoutId="mobile-nav-active-pill"
                       transition={TAB_SPRING}
                       aria-hidden="true"
-                      className="ui-nav-active absolute inset-0 rounded-xl pointer-events-none"
-                    />
+                      className="nav-aurora-pill absolute inset-0 rounded-[14px] pointer-events-none overflow-hidden"
+                    >
+                      <span className="nav-aurora-top-glint absolute top-[-1px] left-[20%] right-[20%] h-[2px]" />
+                    </motion.span>
                     <NavSparkBorder id={item.id} mobile />
                   </>
                 )}
-                {isActive && (
-                  <motion.span
-                    layoutId="mobile-nav-active-bar"
-                    transition={TAB_SPRING}
-                    aria-hidden="true"
-                    className="absolute top-0 left-3 right-3 h-[2px] rounded-b-full bg-gradient-to-r from-[#f97316] via-[var(--accent-gold)] to-[#f97316] pointer-events-none z-10"
-                  />
-                )}
-                <Icon className="relative z-10 w-4 h-4 shrink-0" />
+                <Icon3DBadge
+                  tone={isActive ? 'crimson' : 'dark-glass'}
+                  size="sm"
+                  className="relative z-10"
+                >
+                  <Icon className={`w-[15px] h-[15px] ${isActive ? 'text-white' : ''}`} />
+                </Icon3DBadge>
                 <span className="relative z-10 whitespace-nowrap truncate max-w-full">
                   {item.shortLabel}
                 </span>

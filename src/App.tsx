@@ -32,7 +32,7 @@ import {
   UserCheck,
   ArrowLeftRight,
   Zap,
-} from 'lucide-react';
+} from './components/Icons3D';
 import vipLobbyHeroBg from './assets/images/vip_lobby_hero_bg_1798620132168.jpg';
 import vipVaultCardBg from './assets/images/vip_vault_card_bg_1798620132337.jpg';
 import {
@@ -1797,7 +1797,7 @@ export default function App() {
 
         <div
           className={`relative z-[1] overflow-x-clip transition-[padding] duration-200 ease-out pb-20 lg:pb-10 ${
-            settings.sidebarCollapsed ? 'lg:pl-[74px]' : 'lg:pl-[264px]'
+            settings.sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[272px]'
           }`}
         >
           {/* Thanh tiêu đề trên cùng nổi nhẹ, nút điều khiển 3D sắc nét */}

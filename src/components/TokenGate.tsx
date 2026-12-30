@@ -15,7 +15,7 @@ import {
   ArrowRight,
   Lock,
   Loader2,
-} from 'lucide-react';
+} from './Icons3D';
 
 export type AuthMode = 'setup' | 'env' | 'claimed';
 export type UserRole = 'owner' | 'guest';

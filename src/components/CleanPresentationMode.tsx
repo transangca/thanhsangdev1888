@@ -16,7 +16,7 @@ import {
   ArrowDown,
   MessageSquareWarning,
   Type,
-} from 'lucide-react';
+} from './Icons3D';
 import { BrandLogo } from './BrandLogo';
 
 interface CleanPresentationModeProps {

@@ -7,7 +7,7 @@ import {
   ExternalLink,
   ArrowLeft,
   Trash2,
-} from 'lucide-react';
+} from './Icons3D';
 import { BrandLogo, useLogoHidden } from './BrandLogo';
 
 interface ReceiptData {

@@ -863,8 +863,77 @@ body {
 }
 
 /* =====================================================================
-   TIA LỬA SVG CHẠY ĐỀU QUANH VIỀN MENU (KHÔNG CHE NỀN · MƯỢT 60FPS)
+   MENU ĐỎ AURORA KÍNH MỜ + TIA SÁNG VIỀN (THEO ẢNH MẪU)
    ===================================================================== */
+
+@keyframes navAuroraDrift {
+  0%, 100% {
+    background-position: 0% 40%, 100% 60%, 50% 50%;
+  }
+  50% {
+    background-position: 24% 68%, 74% 32%, 50% 50%;
+  }
+}
+
+.nav-aurora-pill {
+  background:
+    radial-gradient(ellipse 68% 120% at 22% 18%, rgba(225, 29, 72, 0.24), transparent 62%),
+    radial-gradient(ellipse 70% 130% at 78% 108%, rgba(244, 63, 94, 0.18), transparent 65%),
+    linear-gradient(115deg, #fff5f6 0%, #ffe4e8 55%, #fff8f9 100%);
+  border: 1px solid rgba(225, 29, 72, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 6px 18px -8px rgba(225, 29, 72, 0.28);
+  background-size: 160% 160%, 160% 160%, 100% 100%;
+  animation: navAuroraDrift 7s ease-in-out infinite;
+}
+
+.dark .nav-aurora-pill {
+  background:
+    linear-gradient(128deg, transparent 10%, rgba(190, 18, 60, 0.42) 28%, rgba(244, 63, 94, 0.26) 35%, transparent 50%),
+    linear-gradient(108deg, transparent 42%, rgba(159, 18, 57, 0.48) 60%, rgba(225, 29, 72, 0.2) 69%, transparent 86%),
+    linear-gradient(118deg, #2a070d 0%, #140407 58%, #0d0406 100%);
+  border: 1px solid rgba(255, 72, 92, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 165, 178, 0.24),
+    inset 0 -1px 0 rgba(225, 29, 72, 0.18),
+    0 10px 26px -10px rgba(225, 29, 72, 0.42);
+  background-size: 150% 150%, 150% 150%, 100% 100%;
+  animation: navAuroraDrift 7.5s ease-in-out infinite;
+}
+
+.nav-aurora-pill--hover {
+  background:
+    radial-gradient(ellipse 62% 110% at 24% 22%, rgba(225, 29, 72, 0.14), transparent 65%),
+    linear-gradient(115deg, rgba(255, 241, 242, 0.92), rgba(255, 228, 230, 0.72));
+  border: 1px solid rgba(225, 29, 72, 0.2);
+}
+
+.dark .nav-aurora-pill--hover {
+  background:
+    linear-gradient(124deg, transparent 14%, rgba(190, 18, 60, 0.28) 34%, transparent 56%),
+    linear-gradient(118deg, rgba(38, 10, 16, 0.9), rgba(18, 7, 10, 0.92));
+  border: 1px solid rgba(255, 72, 92, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 150, 165, 0.14);
+}
+
+/* Tia sáng trắng-đỏ sắc nét nằm trên mép trên viên thuốc menu */
+.nav-aurora-top-glint {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(244, 63, 94, 0.35) 26%,
+    rgba(255, 255, 255, 0.96) 50%,
+    rgba(244, 63, 94, 0.35) 74%,
+    transparent 100%
+  );
+  filter: drop-shadow(0 0 4px rgba(255, 59, 78, 0.85));
+}
+
+.nav-aurora-left-tab {
+  background: linear-gradient(180deg, #ff5f70 0%, #ff2d46 55%, #e11d48 100%);
+  box-shadow: 0 0 12px rgba(255, 45, 70, 0.65);
+}
 
 @keyframes navSparkDash {
   from {
@@ -877,35 +946,129 @@ body {
 
 .nav-spark-trace {
   stroke-dashoffset: 100;
-  animation: navSparkDash 2.6s linear infinite;
+  animation: navSparkDash 3.2s linear infinite;
 }
 
 .nav-spark-trace--mobile {
-  animation-duration: 3.1s;
+  animation-duration: 3.6s;
 }
 
 .nav-spark-glow-svg {
   filter: blur(2.6px);
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 .dark .nav-spark-glow-svg {
   filter: blur(3px);
-  opacity: 0.72;
+  opacity: 0.68;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nav-spark-trace {
+  .nav-spark-trace,
+  .nav-aurora-pill {
     animation: none !important;
   }
 }
 
-/* Nền nhấn rất nhẹ cho mục đang rê chuột */
-.nav-spark-surface {
-  background-color: rgba(234, 88, 12, 0.06);
+/* =====================================================================
+   HỆ THỐNG ICON 3D BÓNG (SQUIRCLE BADGE + VOLUMETRIC GLYPH)
+   ===================================================================== */
+
+.icon-3d-glyph {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.14));
 }
-.dark .nav-spark-surface {
-  background-color: rgba(249, 115, 22, 0.1);
+
+.dark .icon-3d-glyph {
+  filter: drop-shadow(0 1.25px 1.6px rgba(0, 0, 0, 0.34));
+}
+
+.icon-3d-badge-gloss {
+  position: absolute;
+  inset: 1px 1px auto 1px;
+  height: 48%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.04) 100%);
+  pointer-events: none;
+}
+
+.icon-3d-badge--crimson {
+  background: linear-gradient(160deg, #ff5f70 0%, #ff2d46 52%, #d11131 100%);
+  color: #fff5f6;
+  border: 1px solid rgba(255, 190, 198, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -2px 4px rgba(127, 8, 28, 0.42),
+    0 6px 16px -4px rgba(255, 45, 70, 0.62);
+}
+
+.icon-3d-badge--dark-glass {
+  background: linear-gradient(160deg, #f8fafc 0%, #e2e8f0 100%);
+  color: #475569;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -2px 3px rgba(15, 23, 42, 0.08),
+    0 2px 6px -2px rgba(15, 23, 42, 0.12);
+}
+
+.dark .icon-3d-badge--dark-glass {
+  background: linear-gradient(160deg, #32363f 0%, #1c1f26 100%);
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.45),
+    0 4px 10px -4px rgba(0, 0, 0, 0.62);
+}
+
+.icon-3d-badge--gold {
+  background: linear-gradient(160deg, #fde047 0%, #f59e0b 55%, #b45309 100%);
+  color: #ffffff;
+  border: 1px solid rgba(254, 240, 138, 0.5);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -2px 4px rgba(120, 53, 15, 0.35),
+    0 6px 14px -4px rgba(245, 158, 11, 0.5);
+}
+
+.icon-3d-badge--emerald {
+  background: linear-gradient(160deg, #34d399 0%, #10b981 55%, #047857 100%);
+  color: #ffffff;
+  border: 1px solid rgba(167, 243, 208, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -2px 4px rgba(6, 78, 59, 0.38),
+    0 6px 14px -4px rgba(16, 185, 129, 0.48);
+}
+
+.icon-3d-badge--sky {
+  background: linear-gradient(160deg, #60a5fa 0%, #3b82f6 55%, #1d4ed8 100%);
+  color: #ffffff;
+  border: 1px solid rgba(191, 219, 254, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -2px 4px rgba(30, 58, 138, 0.38),
+    0 6px 14px -4px rgba(59, 130, 246, 0.48);
+}
+
+.icon-3d-badge--rose {
+  background: linear-gradient(160deg, #fb7185 0%, #e11d48 55%, #9f1239 100%);
+  color: #ffffff;
+  border: 1px solid rgba(254, 205, 211, 0.46);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -2px 4px rgba(136, 19, 55, 0.42),
+    0 6px 14px -4px rgba(225, 29, 72, 0.52);
+}
+
+.icon-3d-badge--slate {
+  background: linear-gradient(160deg, #64748b 0%, #334155 100%);
+  color: #f8fafc;
+  border: 1px solid rgba(203, 213, 225, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -2px 4px rgba(15, 23, 42, 0.4),
+    0 4px 10px -4px rgba(15, 23, 42, 0.42);
 }
 
 /* Chấm nhảy sóng nối tiếp sau các nhãn "Đang ..." */
@@ -930,6 +1093,3 @@ body {
     opacity: 0.75;
   }
 }
-
-
-

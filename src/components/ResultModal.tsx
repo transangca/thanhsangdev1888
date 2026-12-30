@@ -15,7 +15,7 @@ import {
   TrendingUp,
   Copy,
   Check,
-} from 'lucide-react';
+} from './Icons3D';
 import {
   PortalRecord,
   parseNumericValue,

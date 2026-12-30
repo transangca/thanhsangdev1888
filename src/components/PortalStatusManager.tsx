@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Plus,
   Trash2,
-} from 'lucide-react';
+} from './Icons3D';
 import {
   PortalRecord,
   PortalRating,

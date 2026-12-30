@@ -11,7 +11,7 @@ import {
   RefreshCw,
   ExternalLink,
   AlertTriangle,
-} from 'lucide-react';
+} from './Icons3D';
 import { LinkGuardConfig, formatVietnameseDateTime } from '../data/portals';
 import type { TokenScope } from './TokenGate';
 import { confirmSweetAlert } from '../utils/swal';

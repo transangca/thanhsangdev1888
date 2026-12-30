@@ -12,7 +12,7 @@ import {
   Trash2,
   Ticket,
   ArrowRight,
-} from 'lucide-react';
+} from './Icons3D';
 import {
   AccountCheckConfig,
   AccountCheckRule,

@@ -7,7 +7,7 @@ import {
   ExternalLink,
   Upload,
   Globe,
-} from 'lucide-react';
+} from './Icons3D';
 import { PromoBannerConfig, formatVietnameseDateTime } from '../data/portals';
 import { confirmSweetAlert } from '../utils/swal';
 import { BouncingDots } from './BouncingDots';

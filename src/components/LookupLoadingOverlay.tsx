@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, AlertCircle, OctagonAlert, X } from 'lucide-react';
+import { Check, AlertCircle, OctagonAlert, X } from './Icons3D';
 import { CountryFlag } from './CountryFlag';
 import { BouncingDots } from './BouncingDots';
 import type { PortalRating } from '../data/portals';
