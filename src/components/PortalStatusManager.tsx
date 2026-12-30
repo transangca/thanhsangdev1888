@@ -24,6 +24,7 @@ interface PortalStatusManagerProps {
   portals: PortalRecord[];
   sessionToken: string | null;
   isOwner: boolean;
+  canEdit?: boolean;
   onPortalsChange: (nextPortals: PortalRecord[]) => void;
   onRefresh: () => void;
   onUnauthorized: () => void;
@@ -36,11 +37,13 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
   portals,
   sessionToken,
   isOwner,
+  canEdit,
   onPortalsChange,
   onRefresh,
   onUnauthorized,
   onNotify,
 }) => {
+  const allowEdit = canEdit ?? isOwner;
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -147,7 +150,7 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
       }
       onNotify(
         nextFlagged
-          ? `Đã báo cổng ${portal.name.toUpperCase()} là Không OK — mọi người có token/link đều thấy.`
+          ? `Đã báo cổng ${portal.name.toUpperCase()} là Không OK trong cấu hình riêng này.`
           : `Đã chuyển cổng ${portal.name.toUpperCase()} về trạng thái OK.`
       );
     } catch {
@@ -189,7 +192,7 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
       }
       onPortalsChange(data.portals);
       setEditingId(null);
-      onNotify(`Đã lưu cập nhật cho cổng ${portal.name.toUpperCase()} và đồng bộ cho mọi người.`);
+      onNotify(`Đã lưu cập nhật riêng cho cổng ${portal.name.toUpperCase()}.`);
     } catch {
       setError('Lỗi kết nối máy chủ khi lưu chỉnh sửa.');
     } finally {
@@ -275,7 +278,7 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
       setNewNote('');
       setShowAddForm(false);
       onNotify(
-        `Đã thêm cổng ${trimmedName.toUpperCase()} và đồng bộ cho mọi người.`
+        `Đã thêm cổng ${trimmedName.toUpperCase()} vào danh sách riêng của phiên này.`
       );
     } catch {
       setError('Lỗi kết nối máy chủ khi thêm cổng mới.');
@@ -308,7 +311,7 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
       onPortalsChange(data.portals);
       setConfirmDeleteId(null);
       setEditingId(null);
-      onNotify(`Đã xóa cổng ${portal.name.toUpperCase()} khỏi danh sách chung.`);
+      onNotify(`Đã xóa cổng ${portal.name.toUpperCase()} khỏi danh sách riêng.`);
     } catch {
       setError('Lỗi kết nối máy chủ khi xóa cổng.');
     } finally {
@@ -356,10 +359,12 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
           <OctagonAlert className="w-4 h-4 text-[var(--tone-bad)] mt-1 shrink-0" />
           <div>
             <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
-              Chỉnh sửa cổng Không OK (đồng bộ chung)
+              Chỉnh sửa &amp; thêm cổng riêng
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              Admin và mọi người được cấp token/link đều có thể báo cổng Không OK hoặc sửa đánh giá. Thay đổi tự động hiện cho tất cả mọi người.
+              {isOwner
+                ? 'Thay đổi và cổng bạn thêm chỉ áp dụng cho phiên quản trị của bạn. Mỗi token chia sẻ có danh sách cổng riêng biệt.'
+                : 'Toàn bộ cổng bạn thêm, sửa hoặc đánh dấu Không OK đều lưu riêng cho token này — không ảnh hưởng tới Admin hoặc token khác.'}
             </p>
           </div>
         </div>
@@ -399,7 +404,7 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
             <span>Đồng bộ</span>
           </button>
 
-          {isOwner && portals.some((p) => p.updatedAt && !p.isCustom) && (
+          {allowEdit && portals.some((p) => p.updatedAt && !p.isCustom) && (
             confirmResetAll ? (
               <span className="inline-flex items-center gap-2 text-[12px]">
                 <button
@@ -443,7 +448,7 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
               Thêm cổng thông tin mới
             </h3>
             <span className="text-[11px] text-[var(--text-muted)]">
-              Tự động đồng bộ cho mọi người dùng
+              Lưu riêng cho phiên token hiện tại
             </span>
           </div>
 

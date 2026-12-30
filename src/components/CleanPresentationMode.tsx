@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
-  ShieldCheck,
   AlertTriangle,
   Brain,
   Clock,
@@ -18,6 +17,7 @@ import {
   MessageSquareWarning,
   Type,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 interface CleanPresentationModeProps {
   onClose: () => void;
@@ -126,7 +126,7 @@ export const CleanPresentationMode: React.FC<CleanPresentationModeProps> = ({
       {/* Thanh tiêu đề trên cùng sạch sẽ — không lộ bất kỳ dữ liệu nội bộ nào */}
       <header className="relative z-10 px-4 sm:px-8 h-14 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 bg-[var(--surface-canvas)]/90 backdrop-blur-sm shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)] shrink-0" />
+          <BrandLogo className="h-5 w-auto shrink-0" />
           <span className="font-display text-[14px] sm:text-[15px] font-bold tracking-tight truncate">
             Chia sẻ cảnh giác trực tuyến
           </span>

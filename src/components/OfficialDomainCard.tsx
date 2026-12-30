@@ -14,6 +14,7 @@ interface OfficialDomainCardProps {
   config: OfficialDomainConfig | null;
   sessionToken: string | null;
   isOwner: boolean;
+  canEdit?: boolean;
   onChange: (next: OfficialDomainConfig | null) => void;
   onUnauthorized: () => void;
   onNotify: (message: string) => void;
@@ -48,10 +49,12 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
   config,
   sessionToken,
   isOwner,
+  canEdit,
   onChange,
   onUnauthorized,
   onNotify,
 }) => {
+  const allowEdit = canEdit ?? isOwner;
   const [domainInput, setDomainInput] = useState(config?.url || '');
   const [labelInput, setLabelInput] = useState(config?.label || 'Cổng tổng duy nhất');
   const [noteInput, setNoteInput] = useState(
@@ -166,8 +169,10 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
               Domain uy tín — Cổng tổng duy nhất
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              {isOwner
-                ? 'Cấu hình duy nhất một địa chỉ chính thức được xác thực. Toàn bộ người dùng có token/link đều thấy đồng bộ.'
+              {allowEdit
+                ? isOwner
+                  ? 'Cấu hình địa chỉ chính thức riêng cho phiên quản trị của bạn. Mỗi token chia sẻ có domain hoàn toàn độc lập.'
+                  : 'Cấu hình domain riêng chỉ hiển thị cho token của bạn — không ảnh hưởng tới Admin hoặc token khác.'
                 : 'Địa chỉ chính thức duy nhất được xác thực trên hệ thống.'}
             </p>
           </div>
@@ -225,14 +230,14 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
           </div>
         ) : (
           <div className="p-4 rounded-xl bg-[var(--surface-canvas)] border border-dashed border-[var(--border-hairline)] text-[13px] text-[var(--text-muted)] text-center">
-            {isOwner
-              ? 'Chưa cấu hình domain cổng tổng duy nhất. Nhập tên miền chính thức ở biểu mẫu bên dưới để hiển thị cho tất cả người dùng.'
+            {allowEdit
+              ? 'Chưa cấu hình domain riêng. Nhập tên miền ở biểu mẫu bên dưới để hiển thị trên phiên của bạn.'
               : 'Hiện chưa có domain cổng tổng duy nhất được công bố.'}
           </div>
         )}
 
-        {/* Biểu mẫu cấu hình chỉ dành cho Chủ sở hữu */}
-        {isOwner && (
+        {/* Biểu mẫu cấu hình riêng theo từng token/owner */}
+        {allowEdit && (
           <form onSubmit={handleSave} className="space-y-3 pt-1">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <label className="sm:col-span-7 block space-y-1">

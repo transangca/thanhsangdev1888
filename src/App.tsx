@@ -19,7 +19,6 @@ import {
   X,
   Lock,
   KeyRound,
-  LogOut,
   Loader2,
   Globe,
   ExternalLink,
@@ -38,6 +37,8 @@ import {
   OfficialDomainConfig,
   LinkGuardConfig,
   PromoBannerConfig,
+  AccountCheckConfig,
+  DEFAULT_ACCOUNT_CHECK_CONFIG,
   PortalRating,
   LookupHistoryEntry,
   AppSettings,
@@ -67,6 +68,13 @@ import { ScamAwarenessDemo } from './components/ScamAwarenessDemo';
 import { CleanPresentationMode } from './components/CleanPresentationMode';
 import { NodeNetworkBackdrop } from './components/NodeNetworkBackdrop';
 import { PromoBannerCard } from './components/PromoBannerCard';
+import { BrandLogo } from './components/BrandLogo';
+import {
+  AccountCheck,
+  AccountCheckResult,
+  matchAccountRule,
+} from './components/AccountCheck';
+import { AccountCheckManagerCard } from './components/AccountCheckManagerCard';
 import { LookupLoadingOverlay, LookupJob } from './components/LookupLoadingOverlay';
 import {
   NotificationStack,
@@ -78,6 +86,7 @@ import {
 const SECTION_LABELS: Record<NavSection, string> = {
   overview: 'Tổng quan',
   check: 'Kiểm tra cổng',
+  'account-check': 'Check tài khoản',
   database: 'Cơ sở dữ liệu',
   transfer: 'Chuyển điểm',
   simulation: 'Mô phỏng cảnh báo',
@@ -135,6 +144,9 @@ export default function App() {
   const [portals, setPortals] = useState<PortalRecord[]>([]);
   const [officialDomain, setOfficialDomain] = useState<OfficialDomainConfig | null>(null);
   const [promoBanner, setPromoBanner] = useState<PromoBannerConfig | null>(null);
+  const [accountCheck, setAccountCheck] = useState<AccountCheckConfig | null>(null);
+  const [lastAccountResult, setLastAccountResult] = useState<AccountCheckResult | null>(null);
+  const [accountCheckHistory, setAccountCheckHistory] = useState<AccountCheckResult[]>([]);
   const [linkGuard, setLinkGuard] = useState<LinkGuardConfig | null>(null);
   const [portalsLoading, setPortalsLoading] = useState(false);
 
@@ -171,6 +183,7 @@ export default function App() {
     portal?: PortalRecord;
     notFoundQuery?: string;
     suggestions?: PortalRecord[];
+    accountResult?: AccountCheckResult;
   } | null>(null);
   const lookupSeqRef = useRef(1);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
@@ -287,6 +300,22 @@ export default function App() {
     }
   }, []);
 
+  const fetchAccountCheck = useCallback(async (token: string | null) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch('/api/config/account-check', {
+        credentials: 'include',
+        headers,
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { accountCheck?: AccountCheckConfig | null };
+      setAccountCheck(data.accountCheck ?? null);
+    } catch {
+      // Giữ trạng thái hiện có nếu mất kết nối tạm thời
+    }
+  }, []);
+
   const fetchLinkGuard = useCallback(async (token: string | null) => {
     try {
       const headers: Record<string, string> = {};
@@ -322,6 +351,10 @@ export default function App() {
         setSessionScope('all');
         setPortals([]);
         setOfficialDomain(null);
+        setPromoBanner(null);
+        setAccountCheck(null);
+        setLastAccountResult(null);
+        setAccountCheckHistory([]);
         setSelectedPortal(null);
         setGateNotice('Mã token của bạn đã bị chủ sở hữu thu hồi hoặc đã hết hạn.');
         return;
@@ -345,19 +378,21 @@ export default function App() {
       void fetchProtectedPortals(sessionToken);
       void fetchOfficialDomain(sessionToken);
       void fetchPromoBanner(sessionToken);
+      void fetchAccountCheck(sessionToken);
       if (userRole === 'owner') {
         void fetchLinkGuard(sessionToken);
       }
     }
-  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner, fetchLinkGuard]);
+  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner, fetchAccountCheck, fetchLinkGuard]);
 
-  // Tự động đồng bộ thay đổi cổng, banner và domain cổng tổng giữa Admin và mọi người có token/link
+  // Tự động đồng bộ dữ liệu riêng của phiên token/owner hiện tại
   useEffect(() => {
     if (!isAuthenticated || (userRole !== 'owner' && sessionScope !== 'all')) return;
     const syncAll = () => {
       void fetchProtectedPortals(sessionToken, true);
       void fetchOfficialDomain(sessionToken);
       void fetchPromoBanner(sessionToken);
+      void fetchAccountCheck(sessionToken);
     };
     window.addEventListener('focus', syncAll);
     const interval = window.setInterval(syncAll, 15000);
@@ -365,7 +400,7 @@ export default function App() {
       window.removeEventListener('focus', syncAll);
       window.clearInterval(interval);
     };
-  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner]);
+  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner, fetchAccountCheck]);
 
   // Kiểm tra lại phiên khách khi quay lại tab để áp dụng thu hồi tức thì
   useEffect(() => {
@@ -386,6 +421,9 @@ export default function App() {
           setPortals([]);
           setOfficialDomain(null);
           setPromoBanner(null);
+          setAccountCheck(null);
+          setLastAccountResult(null);
+          setAccountCheckHistory([]);
           setSelectedPortal(null);
           setGateNotice('Mã token chia sẻ của bạn đã bị chủ sở hữu thu hồi hoặc đã hết hạn.');
         }
@@ -495,6 +533,9 @@ export default function App() {
     setPortals([]);
     setOfficialDomain(null);
     setPromoBanner(null);
+    setAccountCheck(null);
+    setLastAccountResult(null);
+    setAccountCheckHistory([]);
     setLinkGuard(null);
     setSelectedPortal(null);
     setIsStandaloneTransfer(stayOnTransferUrl);
@@ -731,11 +772,86 @@ export default function App() {
     });
   };
 
+  const handleCheckAccount = useCallback(
+    (rawAccount: string) => {
+      const activeCfg = accountCheck ?? DEFAULT_ACCOUNT_CHECK_CONFIG;
+      const matched = matchAccountRule(rawAccount, activeCfg.rules);
+      const minMs = Math.max(0, Math.min(8000, activeCfg.delayMinMs));
+      const maxMs = Math.max(minMs, Math.min(10000, activeCfg.delayMaxMs));
+      const durationMs =
+        maxMs > minMs
+          ? minMs + Math.floor(Math.random() * (maxMs - minMs))
+          : minMs;
+
+      const result: AccountCheckResult = matched
+        ? {
+            id: `acct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            account: rawAccount,
+            matchedRule: true,
+            tone: matched.tone,
+            title: matched.statusTitle || 'Kết quả kiểm tra tài khoản',
+            message: matched.message,
+            extraNote: matched.extraNote,
+            checkedAtIso: new Date().toISOString(),
+          }
+        : {
+            id: `acct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            account: rawAccount,
+            matchedRule: false,
+            tone: activeCfg.defaultTone,
+            title: activeCfg.defaultTitle || 'Thông báo kiểm tra tài khoản',
+            message: activeCfg.defaultMessage,
+            checkedAtIso: new Date().toISOString(),
+          };
+
+      if (durationMs <= 100) {
+        setLastAccountResult(result);
+        setAccountCheckHistory((prev) => [result, ...prev].slice(0, 20));
+        showToast({
+          title: `${result.title} · ${result.account}`,
+          message: result.message,
+          meta: result.extraNote || undefined,
+          tone: result.tone,
+          durationMs: result.tone === 'danger' ? 6800 : 5200,
+          copyText: `Tài khoản: ${result.account}\nTrạng thái: ${result.title}\n${result.message}`,
+        });
+        return;
+      }
+
+      pendingLookupRef.current = { accountResult: result };
+      setLookupJob({
+        id: lookupSeqRef.current++,
+        label: rawAccount,
+        durationMs,
+        found: true,
+        mode: 'account',
+        outcomeTone: result.tone,
+        outcomeText: `${result.title} · Đang hiển thị thông báo…`,
+      });
+    },
+    [accountCheck, showToast]
+  );
+
   const handleLookupComplete = useCallback(() => {
     const pending = pendingLookupRef.current;
     pendingLookupRef.current = null;
     setLookupJob(null);
     if (!pending) return;
+
+    if (pending.accountResult) {
+      const result = pending.accountResult;
+      setLastAccountResult(result);
+      setAccountCheckHistory((prev) => [result, ...prev].slice(0, 20));
+      showToast({
+        title: `${result.title} · ${result.account}`,
+        message: result.message,
+        meta: result.extraNote || undefined,
+        tone: result.tone,
+        durationMs: result.tone === 'danger' ? 6800 : 5200,
+        copyText: `Tài khoản: ${result.account}\nTrạng thái: ${result.title}\n${result.message}${result.extraNote ? `\nGhi chú: ${result.extraNote}` : ''}`,
+      });
+      return;
+    }
 
     if (pending.portal) {
       finalizePortalResult(pending.portal);
@@ -1561,7 +1677,7 @@ export default function App() {
           {/* Thanh tiêu đề trên cùng: lưới live nhanh, đổi giao diện sáng/tối & khóa phiên trên di động */}
           <header className="app-topbar sticky top-0 z-10 h-14 px-4 sm:px-8 flex items-center justify-between gap-4 bg-[var(--surface-canvas)]/82 backdrop-blur-md border-b border-[var(--border-hairline)]">
             <div className="flex items-center gap-2 min-w-0">
-              <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)] lg:hidden shrink-0" />
+              <BrandLogo className="h-5 w-auto lg:hidden shrink-0" />
               <p className="text-[13px] text-[var(--text-muted)] truncate">
                 <span className="font-display font-semibold text-[var(--text-primary)]">
                   Tra Cứu Cổng
@@ -1623,17 +1739,6 @@ export default function App() {
                   <Moon className="w-3.5 h-3.5 text-[var(--accent-gold)]" />
                 )}
                 <span>{settings.theme === 'dark' ? 'Nền sáng' : 'Nền tối'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  void handleLogout();
-                }}
-                className="lg:hidden inline-flex items-center gap-1.5 p-2 rounded-lg border border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors shrink-0"
-                aria-label="Khóa phiên truy cập"
-              >
-                <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
           </header>
@@ -1970,6 +2075,26 @@ export default function App() {
               </>
             )}
 
+            {/* Mục: CHECK TÀI KHOẢN */}
+            {activeSection === 'account-check' && (
+              <AccountCheck
+                config={accountCheck}
+                lastResult={lastAccountResult}
+                history={accountCheckHistory}
+                onCheckAccount={handleCheckAccount}
+                onSelectHistory={(item) => setLastAccountResult(item)}
+                onClearHistory={() => {
+                  setAccountCheckHistory([]);
+                  setLastAccountResult(null);
+                }}
+                onOpenSettings={
+                  userRole === 'owner' || sessionScope === 'all'
+                    ? () => setActiveSection('settings')
+                    : undefined
+                }
+              />
+            )}
+
             {/* Mục: CƠ SỞ DỮ LIỆU */}
             {activeSection === 'database' && renderDatabaseTable()}
 
@@ -2087,14 +2212,21 @@ export default function App() {
               </section>
             )}
 
-            {/* Mục: CH (Domain cổng tổng, Chỉnh cổng Không OK, Cấu hình & Bảo mật token) */}
+            {/* Mục: CH (Banner riêng, Domain riêng, Cổng riêng, Check tài khoản & Bảo mật token) */}
             {activeSection === 'settings' && (
               <div className="space-y-6 max-w-4xl">
-                {/* Banner quảng cáo hiển thị trên đầu trang kèm domain */}
+                {userRole !== 'owner' && (
+                  <div className="rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--surface-panel)] px-5 py-3.5 text-[12.5px] text-[var(--text-secondary)]">
+                    Cấu hình riêng cho token này{tokenLabel ? ` (${tokenLabel})` : ''} — banner, domain, danh sách cổng và kịch bản Check tài khoản hoàn toàn tách biệt, không ảnh hưởng tới Admin hoặc token khác.
+                  </div>
+                )}
+
+                {/* Banner quảng cáo riêng theo token / owner */}
                 <PromoBannerCard
                   config={promoBanner}
                   sessionToken={sessionToken}
                   isOwner={userRole === 'owner'}
+                  canEdit={userRole === 'owner' || sessionScope === 'all'}
                   onChange={setPromoBanner}
                   onUnauthorized={() => {
                     void handleLogout('Phiên truy cập đã hết hạn hoặc token đã bị thu hồi.');
@@ -2102,11 +2234,12 @@ export default function App() {
                   onNotify={showToast}
                 />
 
-                {/* Cấu hình domain uy tín — cổng tổng duy nhất */}
+                {/* Cấu hình domain uy tín riêng theo token / owner */}
                 <OfficialDomainCard
                   config={officialDomain}
                   sessionToken={sessionToken}
                   isOwner={userRole === 'owner'}
+                  canEdit={userRole === 'owner' || sessionScope === 'all'}
                   onChange={setOfficialDomain}
                   onUnauthorized={() => {
                     void handleLogout('Phiên truy cập đã hết hạn hoặc token đã bị thu hồi.');
@@ -2114,11 +2247,26 @@ export default function App() {
                   onNotify={showToast}
                 />
 
-                {/* Bảng chỉnh sửa cổng Không OK — mở cho cả Admin và khách được cấp token/link */}
+                {/* Cấu hình tab Check tài khoản riêng theo token / owner */}
+                {(userRole === 'owner' || sessionScope === 'all') && (
+                  <AccountCheckManagerCard
+                    config={accountCheck}
+                    sessionToken={sessionToken}
+                    isGuestWorkspace={userRole !== 'owner'}
+                    onChange={setAccountCheck}
+                    onUnauthorized={() => {
+                      void handleLogout('Phiên truy cập đã hết hạn hoặc token đã bị thu hồi.');
+                    }}
+                    onNotify={showToast}
+                  />
+                )}
+
+                {/* Bảng chỉnh sửa & thêm cổng riêng theo token / owner */}
                 <PortalStatusManager
                   portals={portals}
                   sessionToken={sessionToken}
                   isOwner={userRole === 'owner'}
+                  canEdit={userRole === 'owner' || sessionScope === 'all'}
                   onPortalsChange={(nextPortals) => {
                     setPortals(nextPortals);
                     setSelectedPortal((curr) =>
@@ -2511,17 +2659,6 @@ export default function App() {
                         </p>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void handleLogout();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold border border-[var(--tone-bad-border)] text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Khóa phiên ngay</span>
-                    </button>
                   </div>
 
                   {userRole === 'owner' && authMode !== 'env' && (

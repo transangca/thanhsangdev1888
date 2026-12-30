@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { NodeNetworkBackdrop } from './NodeNetworkBackdrop';
+import { BrandLogo } from './BrandLogo';
 import {
-  ShieldCheck,
   KeyRound,
   Eye,
   EyeOff,
@@ -204,7 +204,7 @@ export const TokenGate: React.FC<TokenGateProps> = ({
         className="relative z-10 h-14 px-5 sm:px-8 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/75 backdrop-blur-md"
       >
         <div className="flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-[var(--accent-gold)] shrink-0" />
+          <BrandLogo className="h-6 w-auto" />
           <span className="font-display text-[16px] font-bold tracking-tight whitespace-nowrap">
             {isTransferUrl ? (
               <>

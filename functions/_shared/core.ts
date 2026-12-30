@@ -55,6 +55,45 @@ export interface PromoBannerConfig {
   updatedAt: number;
 }
 
+export type AccountCheckTone = 'success' | 'warning' | 'danger' | 'info';
+export type AccountMatchMode = 'exact' | 'contains' | 'prefix';
+
+export interface AccountCheckRule {
+  id: string;
+  account: string;
+  matchMode: AccountMatchMode;
+  statusTitle: string;
+  message: string;
+  tone: AccountCheckTone;
+  extraNote?: string;
+  enabled: boolean;
+}
+
+export interface AccountCheckConfig {
+  heading: string;
+  subtitle: string;
+  placeholder: string;
+  buttonLabel: string;
+  delayMinMs: number;
+  delayMaxMs: number;
+  defaultTitle: string;
+  defaultMessage: string;
+  defaultTone: AccountCheckTone;
+  rules: AccountCheckRule[];
+  updatedAt: number;
+}
+
+export interface WorkspaceSiteData {
+  officialDomain: OfficialDomainConfig | null;
+  promoBanner: PromoBannerConfig | null;
+  accountCheck: AccountCheckConfig | null;
+}
+
+export interface WorkspacePortalsData {
+  overrides: Record<string, PortalOverride>;
+  customPortals: PortalRecord[];
+}
+
 export interface ShareTokenRecord {
   id: string;
   label: string;
@@ -85,10 +124,14 @@ export interface AuthStore {
 }
 
 export interface SiteConfigStore {
-  version: 1;
-  officialDomain: OfficialDomainConfig | null;
+  version: 2;
   linkGuard: LinkGuardConfig;
-  promoBanner: PromoBannerConfig | null;
+  workspaces: Record<string, WorkspaceSiteData>;
+}
+
+export function getWorkspaceKey(session: SessionRecord): string {
+  if (session.role === 'owner' || !session.shareTokenId) return 'owner';
+  return `token:${session.shareTokenId}`;
 }
 
 export const SESSION_COOKIE_NAME = 'tcg_session';
@@ -104,6 +147,8 @@ export const KV_SITE_KEY = 'tcg:site_config';
 export const KV_RATE_PREFIX = 'tcg:rate:';
 
 export const VALID_RATINGS = new Set<PortalRating>(['Tốt', 'Cao', 'Trung bình', 'Kém']);
+export const VALID_ACCOUNT_TONES = new Set<AccountCheckTone>(['success', 'warning', 'danger', 'info']);
+export const VALID_MATCH_MODES = new Set<AccountMatchMode>(['exact', 'contains', 'prefix']);
 
 export const DURATION_OPTIONS_MS: Record<string, number | null> = {
   '1h': 60 * 60 * 1000,
@@ -412,11 +457,130 @@ export async function saveAuthStore(kv: KVNamespaceLike, store: AuthStore): Prom
   await kv.put(KV_AUTH_KEY, JSON.stringify(store));
 }
 
+export function normalizeAccountCheckConfig(raw: unknown): AccountCheckConfig | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const clampDelay = (val: unknown, fallback: number) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(400, Math.min(4500, Math.round(n)));
+  };
+  const delayMinMs = clampDelay(obj.delayMinMs, 1200);
+  const delayMaxMs = Math.max(delayMinMs, clampDelay(obj.delayMaxMs, 2400));
+  const defaultToneRaw = typeof obj.defaultTone === 'string' ? obj.defaultTone : 'info';
+  const defaultTone: AccountCheckTone = VALID_ACCOUNT_TONES.has(defaultToneRaw as AccountCheckTone)
+    ? (defaultToneRaw as AccountCheckTone)
+    : 'info';
+
+  const rawRules = Array.isArray(obj.rules) ? obj.rules : [];
+  const rules: AccountCheckRule[] = [];
+  for (const item of rawRules.slice(0, 60)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const account = typeof r.account === 'string' ? r.account.trim().slice(0, 64) : '';
+    const statusTitle = typeof r.statusTitle === 'string' ? r.statusTitle.trim().slice(0, 100) : '';
+    const message = typeof r.message === 'string' ? r.message.trim().slice(0, 400) : '';
+    if (!account || !statusTitle) continue;
+    const matchModeRaw = typeof r.matchMode === 'string' ? r.matchMode : 'exact';
+    const matchMode: AccountMatchMode = VALID_MATCH_MODES.has(matchModeRaw as AccountMatchMode)
+      ? (matchModeRaw as AccountMatchMode)
+      : 'exact';
+    const toneRaw = typeof r.tone === 'string' ? r.tone : 'info';
+    const tone: AccountCheckTone = VALID_ACCOUNT_TONES.has(toneRaw as AccountCheckTone)
+      ? (toneRaw as AccountCheckTone)
+      : 'info';
+    rules.push({
+      id: typeof r.id === 'string' && r.id.trim() ? r.id.trim().slice(0, 40) : randomHex(6),
+      account,
+      matchMode,
+      statusTitle,
+      message,
+      tone,
+      extraNote: typeof r.extraNote === 'string' ? r.extraNote.trim().slice(0, 200) : '',
+      enabled: r.enabled !== false,
+    });
+  }
+
+  return {
+    heading:
+      typeof obj.heading === 'string' && obj.heading.trim()
+        ? obj.heading.trim().slice(0, 80)
+        : 'Check tài khoản',
+    subtitle:
+      typeof obj.subtitle === 'string' && obj.subtitle.trim()
+        ? obj.subtitle.trim().slice(0, 200)
+        : 'Nhập tên tài khoản để kiểm tra trạng thái và nhận thông báo ngay.',
+    placeholder:
+      typeof obj.placeholder === 'string' && obj.placeholder.trim()
+        ? obj.placeholder.trim().slice(0, 100)
+        : 'Nhập tên tài khoản (ví dụ: khachhang, vip888)...',
+    buttonLabel:
+      typeof obj.buttonLabel === 'string' && obj.buttonLabel.trim()
+        ? obj.buttonLabel.trim().slice(0, 40)
+        : 'Check tài khoản',
+    delayMinMs,
+    delayMaxMs,
+    defaultTitle:
+      typeof obj.defaultTitle === 'string' && obj.defaultTitle.trim()
+        ? obj.defaultTitle.trim().slice(0, 100)
+        : 'Tài khoản hợp lệ',
+    defaultMessage:
+      typeof obj.defaultMessage === 'string' && obj.defaultMessage.trim()
+        ? obj.defaultMessage.trim().slice(0, 400)
+        : 'Không có cảnh báo bất thường cho tài khoản này. Bạn có thể tiếp tục sử dụng bình thường.',
+    defaultTone,
+    rules,
+    updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
+  };
+}
+
+function hydrateWorkspaceSite(raw: Partial<WorkspaceSiteData> | null | undefined): WorkspaceSiteData {
+  let officialDomain: OfficialDomainConfig | null = null;
+  if (raw?.officialDomain && typeof raw.officialDomain.url === 'string') {
+    const normalized = normalizeOfficialDomain(raw.officialDomain.url);
+    if (normalized) {
+      officialDomain = {
+        domain: normalized.domain,
+        url: normalized.url,
+        label:
+          typeof raw.officialDomain.label === 'string'
+            ? raw.officialDomain.label.slice(0, 80)
+            : 'Cổng tổng duy nhất',
+        note: typeof raw.officialDomain.note === 'string' ? raw.officialDomain.note.slice(0, 200) : '',
+        updatedAt: typeof raw.officialDomain.updatedAt === 'number' ? raw.officialDomain.updatedAt : Date.now(),
+      };
+    }
+  }
+  let promoBanner: PromoBannerConfig | null = null;
+  if (raw?.promoBanner && typeof raw.promoBanner === 'object') {
+    const img =
+      typeof raw.promoBanner.imageUrl === 'string'
+        ? normalizePromoImageUrl(raw.promoBanner.imageUrl)
+        : null;
+    const target =
+      typeof raw.promoBanner.targetUrl === 'string'
+        ? normalizeOfficialDomain(raw.promoBanner.targetUrl)
+        : null;
+    if (img && target) {
+      promoBanner = {
+        enabled: Boolean(raw.promoBanner.enabled),
+        imageUrl: img,
+        targetUrl: target.url,
+        domain: target.domain,
+        title: typeof raw.promoBanner.title === 'string' ? raw.promoBanner.title.slice(0, 120) : '',
+        updatedAt: typeof raw.promoBanner.updatedAt === 'number' ? raw.promoBanner.updatedAt : Date.now(),
+      };
+    }
+  }
+  const accountCheck = raw?.accountCheck ? normalizeAccountCheckConfig(raw.accountCheck) : null;
+  return { officialDomain, promoBanner, accountCheck };
+}
+
 export async function loadSiteConfig(kv: KVNamespaceLike): Promise<SiteConfigStore> {
   const raw = await kv.get(KV_SITE_KEY);
   if (raw) {
     try {
-      const parsed = JSON.parse(raw) as Partial<SiteConfigStore>;
+      const parsed = JSON.parse(raw) as Partial<SiteConfigStore> & Partial<WorkspaceSiteData>;
       const slug =
         parsed.linkGuard && typeof parsed.linkGuard.entrySlug === 'string'
           ? normalizeEntrySlug(parsed.linkGuard.entrySlug)
@@ -425,25 +589,18 @@ export async function loadSiteConfig(kv: KVNamespaceLike): Promise<SiteConfigSto
         parsed.linkGuard && typeof parsed.linkGuard.shareBaseUrl === 'string'
           ? normalizeShareBaseUrl(parsed.linkGuard.shareBaseUrl)
           : '';
-      const rawBanner = parsed.promoBanner;
-      let validBanner: PromoBannerConfig | null = null;
-      if (rawBanner && typeof rawBanner === 'object') {
-        const img = typeof rawBanner.imageUrl === 'string' ? normalizePromoImageUrl(rawBanner.imageUrl) : null;
-        const target = typeof rawBanner.targetUrl === 'string' ? normalizeOfficialDomain(rawBanner.targetUrl) : null;
-        if (img && target) {
-          validBanner = {
-            enabled: Boolean(rawBanner.enabled),
-            imageUrl: img,
-            targetUrl: target.url,
-            domain: target.domain,
-            title: typeof rawBanner.title === 'string' ? rawBanner.title.slice(0, 120) : '',
-            updatedAt: typeof rawBanner.updatedAt === 'number' ? rawBanner.updatedAt : Date.now(),
-          };
+      const workspaces: Record<string, WorkspaceSiteData> = {};
+      if (parsed.workspaces && typeof parsed.workspaces === 'object') {
+        for (const [k, v] of Object.entries(parsed.workspaces)) {
+          if (k === 'owner' || k.startsWith('token:')) {
+            workspaces[k] = hydrateWorkspaceSite(v);
+          }
         }
+      } else if (parsed.officialDomain || parsed.promoBanner || parsed.accountCheck) {
+        workspaces.owner = hydrateWorkspaceSite(parsed);
       }
       return {
-        version: 1,
-        officialDomain: parsed.officialDomain ?? null,
+        version: 2,
         linkGuard: {
           enabled: Boolean(parsed.linkGuard?.enabled && slug),
           entrySlug: slug || generateEntrySlug(),
@@ -453,33 +610,38 @@ export async function loadSiteConfig(kv: KVNamespaceLike): Promise<SiteConfigSto
               ? parsed.linkGuard.updatedAt
               : Date.now(),
         },
-        promoBanner: validBanner,
+        workspaces,
       };
     } catch {
       // Dùng cấu hình mặc định
     }
   }
   return {
-    version: 1,
-    officialDomain: null,
+    version: 2,
     linkGuard: {
       enabled: false,
       entrySlug: generateEntrySlug(),
       shareBaseUrl: '',
       updatedAt: Date.now(),
     },
-    promoBanner: null,
+    workspaces: {},
   };
 }
 
+export function getWorkspaceSite(config: SiteConfigStore, key: string): WorkspaceSiteData {
+  if (!config.workspaces[key]) {
+    config.workspaces[key] = { officialDomain: null, promoBanner: null, accountCheck: null };
+  }
+  return config.workspaces[key];
+}
+
 export async function saveSiteConfig(kv: KVNamespaceLike, config: SiteConfigStore): Promise<void> {
-  await kv.put(KV_SITE_KEY, JSON.stringify(config));
+  await kv.put(KV_SITE_KEY, JSON.stringify({ ...config, version: 2 }));
 }
 
 export interface PortalsStore {
-  version: 1;
-  overrides: Record<string, PortalOverride>;
-  customPortals: PortalRecord[];
+  version: 2;
+  workspaces: Record<string, WorkspacePortalsData>;
 }
 
 export function makePortalId(name: string): string {
@@ -494,43 +656,50 @@ export function makePortalId(name: string): string {
     .slice(0, 40);
 }
 
+function hydrateWorkspacePortals(raw: Partial<WorkspacePortalsData> | null | undefined): WorkspacePortalsData {
+  const overrides =
+    raw && raw.overrides && typeof raw.overrides === 'object' ? { ...raw.overrides } : {};
+  const customPortals = Array.isArray(raw?.customPortals)
+    ? raw.customPortals
+        .filter(
+          (item): item is PortalRecord =>
+            Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string')
+        )
+        .map((item) => ({ ...item, isCustom: true }))
+    : [];
+  return { overrides, customPortals };
+}
+
 export async function loadPortalsStore(kv: KVNamespaceLike): Promise<PortalsStore> {
   const raw = await kv.get(KV_PORTALS_KEY);
-  if (!raw) return { version: 1, overrides: {}, customPortals: [] };
+  if (!raw) return { version: 2, workspaces: {} };
   try {
-    const parsed = JSON.parse(raw) as Partial<PortalsStore>;
-    const overrides =
-      parsed && parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {};
-    const customPortals = Array.isArray(parsed?.customPortals)
-      ? parsed.customPortals
-          .filter(
-            (item): item is PortalRecord =>
-              Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string')
-          )
-          .map((item) => ({ ...item, isCustom: true }))
-      : [];
-    return { version: 1, overrides, customPortals };
+    const parsed = JSON.parse(raw) as Partial<PortalsStore> & Partial<WorkspacePortalsData>;
+    const workspaces: Record<string, WorkspacePortalsData> = {};
+    if (parsed.workspaces && typeof parsed.workspaces === 'object') {
+      for (const [k, v] of Object.entries(parsed.workspaces)) {
+        if (k === 'owner' || k.startsWith('token:')) {
+          workspaces[k] = hydrateWorkspacePortals(v);
+        }
+      }
+    } else if (parsed.overrides || parsed.customPortals) {
+      workspaces.owner = hydrateWorkspacePortals(parsed);
+    }
+    return { version: 2, workspaces };
   } catch {
-    return { version: 1, overrides: {}, customPortals: [] };
+    return { version: 2, workspaces: {} };
   }
 }
 
+export function getWorkspacePortals(store: PortalsStore, key: string): WorkspacePortalsData {
+  if (!store.workspaces[key]) {
+    store.workspaces[key] = { overrides: {}, customPortals: [] };
+  }
+  return store.workspaces[key];
+}
+
 export async function savePortalsStore(kv: KVNamespaceLike, store: PortalsStore): Promise<void> {
-  await kv.put(KV_PORTALS_KEY, JSON.stringify({ ...store, version: 1 }));
-}
-
-export async function loadPortalOverrides(
-  kv: KVNamespaceLike
-): Promise<Record<string, PortalOverride>> {
-  return (await loadPortalsStore(kv)).overrides;
-}
-
-export async function savePortalOverrides(
-  kv: KVNamespaceLike,
-  overrides: Record<string, PortalOverride>
-): Promise<void> {
-  const current = await loadPortalsStore(kv);
-  await savePortalsStore(kv, { ...current, overrides });
+  await kv.put(KV_PORTALS_KEY, JSON.stringify({ ...store, version: 2 }));
 }
 
 export function getMergedPortal(
@@ -552,8 +721,8 @@ export function getMergedPortal(
   };
 }
 
-export function getAllMergedPortals(store: PortalsStore): PortalRecord[] {
-  return [...PORTALS_DATA, ...store.customPortals].map((p) => getMergedPortal(p, store.overrides));
+export function getAllMergedPortals(ws: WorkspacePortalsData): PortalRecord[] {
+  return [...PORTALS_DATA, ...ws.customPortals].map((p) => getMergedPortal(p, ws.overrides));
 }
 
 export function cleanupExpiredSessions(store: AuthStore): boolean {

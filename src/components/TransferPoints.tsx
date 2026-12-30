@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Trash2,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 interface ReceiptData {
   code: string;
@@ -342,9 +343,7 @@ export const TransferPoints: React.FC<TransferPointsProps> = ({
         {/* Biểu trưng V79 */}
         <header className="relative z-[1] flex flex-col items-center mb-4 text-center">
           <div className="inline-flex items-center bg-white rounded-[16px] px-4 py-2 shadow-[0_12px_26px_rgba(3,4,94,0.22)] leading-none">
-            <span className="font-v79-logo font-extrabold text-[clamp(22px,6vw,34px)] tracking-[-0.04em] text-[#1a66ff] whitespace-nowrap">
-              V79
-            </span>
+            <BrandLogo className="h-7 sm:h-9 w-auto" />
           </div>
         </header>
 

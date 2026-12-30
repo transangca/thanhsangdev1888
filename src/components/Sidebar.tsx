@@ -5,16 +5,18 @@ import {
   Database,
   History,
   SlidersHorizontal,
-  ShieldCheck,
   ArrowLeftRight,
   PanelLeftClose,
   PanelLeftOpen,
   Clapperboard,
+  UserCheck,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 export type NavSection =
   | 'overview'
   | 'check'
+  | 'account-check'
   | 'database'
   | 'transfer'
   | 'simulation'
@@ -41,7 +43,8 @@ interface NavItemConfig {
 
 const NAV_ITEMS: NavItemConfig[] = [
   { id: 'overview', label: 'Tổng quan', shortLabel: 'Tổng quan', icon: LayoutGrid, group: 'main' },
-  { id: 'check', label: 'Kiểm tra cổng', shortLabel: 'Kiểm tra', icon: Search, group: 'main' },
+  { id: 'check', label: 'Kiểm tra cổng', shortLabel: 'Cổng', icon: Search, group: 'main' },
+  { id: 'account-check', label: 'Check tài khoản', shortLabel: 'Tài khoản', icon: UserCheck, group: 'main' },
   { id: 'database', label: 'Cơ sở dữ liệu', shortLabel: 'Dữ liệu', icon: Database, group: 'main' },
   { id: 'transfer', label: 'Chuyển điểm', shortLabel: 'Chuyển', icon: ArrowLeftRight, group: 'main' },
   { id: 'simulation', label: 'Mô phỏng cảnh báo', shortLabel: 'Cảnh báo', icon: Clapperboard, group: 'main' },
@@ -120,9 +123,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               collapsed ? 'justify-center px-1' : 'px-2 min-w-0'
             }`}
           >
-            <ShieldCheck className="w-5 h-5 text-[var(--accent-gold)] shrink-0" />
+            <BrandLogo className={collapsed ? 'h-5 w-auto' : 'h-6 w-auto'} />
             {!collapsed && (
-              <span className="font-display text-[17px] font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap truncate">
+              <span className="font-display text-[16px] font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap truncate">
                 Tra Cứu <span className="text-[var(--accent-gold)]">Cổng</span>
               </span>
             )}
@@ -167,9 +170,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Thanh điều hướng dưới cùng trên di động */}
       <nav
         aria-label="Điều hướng di động"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--surface-sidebar)] border-t border-[var(--border-hairline)] px-1.5 py-1.5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--surface-sidebar)] border-t border-[var(--border-hairline)] px-1 py-1.5 overflow-x-auto"
       >
-        <div className="grid grid-cols-7 gap-0.5">
+        <div className="flex items-stretch gap-0.5 min-w-max">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
@@ -180,7 +183,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onSelect(item.id)}
                 aria-label={item.ariaLabel || item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-1 min-h-[44px] px-1 rounded-md text-[10px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
+                className={`flex flex-col items-center justify-center gap-1 min-w-[56px] flex-1 min-h-[44px] px-1.5 rounded-md text-[10px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
                   isActive
                     ? 'text-[var(--accent-gold)] bg-[var(--surface-subtle)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'

@@ -69,6 +69,45 @@ interface PromoBannerConfig {
   updatedAt: number;
 }
 
+type AccountCheckTone = 'success' | 'warning' | 'danger' | 'info';
+type AccountMatchMode = 'exact' | 'contains' | 'prefix';
+
+interface AccountCheckRule {
+  id: string;
+  account: string;
+  matchMode: AccountMatchMode;
+  statusTitle: string;
+  message: string;
+  tone: AccountCheckTone;
+  extraNote?: string;
+  enabled: boolean;
+}
+
+interface AccountCheckConfig {
+  heading: string;
+  subtitle: string;
+  placeholder: string;
+  buttonLabel: string;
+  delayMinMs: number;
+  delayMaxMs: number;
+  defaultTitle: string;
+  defaultMessage: string;
+  defaultTone: AccountCheckTone;
+  rules: AccountCheckRule[];
+  updatedAt: number;
+}
+
+interface WorkspacePortalsData {
+  overrides: Record<string, PortalOverride>;
+  customPortals: PortalRecord[];
+}
+
+interface WorkspaceSiteData {
+  officialDomain: OfficialDomainConfig | null;
+  promoBanner: PromoBannerConfig | null;
+  accountCheck: AccountCheckConfig | null;
+}
+
 interface ShareTokenRecord {
   id: string;
   label: string;
@@ -126,10 +165,33 @@ const AUTH_STORE_PATH = process.env.AUTH_STORE_PATH || path.resolve(process.cwd(
 const PORTALS_STORE_PATH = process.env.PORTALS_STORE_PATH || path.resolve(process.cwd(), '.data', 'portals-store.json');
 const SITE_CONFIG_PATH = process.env.SITE_CONFIG_PATH || path.resolve(process.cwd(), '.data', 'site-config.json');
 const VALID_RATINGS = new Set<PortalRating>(['Tốt', 'Cao', 'Trung bình', 'Kém']);
-const portalOverrides = new Map<string, PortalOverride>();
-const customPortals = new Map<string, PortalRecord>();
-let officialDomainConfig: OfficialDomainConfig | null = null;
-let promoBannerConfig: PromoBannerConfig | null = null;
+const VALID_ACCOUNT_TONES = new Set<AccountCheckTone>(['success', 'warning', 'danger', 'info']);
+const VALID_MATCH_MODES = new Set<AccountMatchMode>(['exact', 'contains', 'prefix']);
+const portalsByWorkspace = new Map<string, { overrides: Map<string, PortalOverride>; customPortals: Map<string, PortalRecord> }>();
+const siteByWorkspace = new Map<string, WorkspaceSiteData>();
+
+function getWorkspaceKey(session?: SessionRecord): string {
+  if (!session || session.role === 'owner' || !session.shareTokenId) return 'owner';
+  return `token:${session.shareTokenId}`;
+}
+
+function ensureWorkspacePortals(workspaceKey: string) {
+  let ws = portalsByWorkspace.get(workspaceKey);
+  if (!ws) {
+    ws = { overrides: new Map<string, PortalOverride>(), customPortals: new Map<string, PortalRecord>() };
+    portalsByWorkspace.set(workspaceKey, ws);
+  }
+  return ws;
+}
+
+function ensureWorkspaceSite(workspaceKey: string): WorkspaceSiteData {
+  let ws = siteByWorkspace.get(workspaceKey);
+  if (!ws) {
+    ws = { officialDomain: null, promoBanner: null, accountCheck: null };
+    siteByWorkspace.set(workspaceKey, ws);
+  }
+  return ws;
+}
 const GATE_COOKIE_NAME = 'tcg_gate';
 const GATE_COOKIE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const STATIC_EXT_RE = /\.(js|mjs|ts|tsx|jsx|css|map|png|jpg|jpeg|webp|gif|svg|ico|woff|woff2|ttf|json|webmanifest|txt)$/i;
@@ -229,6 +291,146 @@ function normalizePromoImageUrl(raw: string): string | null {
   }
 }
 
+function normalizeAccountCheckConfig(raw: unknown): AccountCheckConfig | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const clampDelay = (val: unknown, fallback: number) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(400, Math.min(4500, Math.round(n)));
+  };
+  const delayMinMs = clampDelay(obj.delayMinMs, 1200);
+  const delayMaxMs = Math.max(delayMinMs, clampDelay(obj.delayMaxMs, 2400));
+  const defaultToneRaw = typeof obj.defaultTone === 'string' ? obj.defaultTone : 'info';
+  const defaultTone: AccountCheckTone = VALID_ACCOUNT_TONES.has(defaultToneRaw as AccountCheckTone)
+    ? (defaultToneRaw as AccountCheckTone)
+    : 'info';
+
+  const rawRules = Array.isArray(obj.rules) ? obj.rules : [];
+  const rules: AccountCheckRule[] = [];
+  for (const item of rawRules.slice(0, 60)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const account = typeof r.account === 'string' ? r.account.trim().slice(0, 64) : '';
+    const statusTitle = typeof r.statusTitle === 'string' ? r.statusTitle.trim().slice(0, 100) : '';
+    const message = typeof r.message === 'string' ? r.message.trim().slice(0, 400) : '';
+    if (!account || !statusTitle) continue;
+    const matchModeRaw = typeof r.matchMode === 'string' ? r.matchMode : 'exact';
+    const matchMode: AccountMatchMode = VALID_MATCH_MODES.has(matchModeRaw as AccountMatchMode)
+      ? (matchModeRaw as AccountMatchMode)
+      : 'exact';
+    const toneRaw = typeof r.tone === 'string' ? r.tone : 'info';
+    const tone: AccountCheckTone = VALID_ACCOUNT_TONES.has(toneRaw as AccountCheckTone)
+      ? (toneRaw as AccountCheckTone)
+      : 'info';
+    rules.push({
+      id: typeof r.id === 'string' && r.id.trim() ? r.id.trim().slice(0, 40) : crypto.randomBytes(6).toString('hex'),
+      account,
+      matchMode,
+      statusTitle,
+      message,
+      tone,
+      extraNote: typeof r.extraNote === 'string' ? r.extraNote.trim().slice(0, 200) : '',
+      enabled: r.enabled !== false,
+    });
+  }
+
+  return {
+    heading:
+      typeof obj.heading === 'string' && obj.heading.trim()
+        ? obj.heading.trim().slice(0, 80)
+        : 'Check tài khoản',
+    subtitle:
+      typeof obj.subtitle === 'string' && obj.subtitle.trim()
+        ? obj.subtitle.trim().slice(0, 200)
+        : 'Nhập tên tài khoản để kiểm tra trạng thái và nhận thông báo ngay.',
+    placeholder:
+      typeof obj.placeholder === 'string' && obj.placeholder.trim()
+        ? obj.placeholder.trim().slice(0, 100)
+        : 'Nhập tên tài khoản (ví dụ: khachhang, vip888)...',
+    buttonLabel:
+      typeof obj.buttonLabel === 'string' && obj.buttonLabel.trim()
+        ? obj.buttonLabel.trim().slice(0, 40)
+        : 'Check tài khoản',
+    delayMinMs,
+    delayMaxMs,
+    defaultTitle:
+      typeof obj.defaultTitle === 'string' && obj.defaultTitle.trim()
+        ? obj.defaultTitle.trim().slice(0, 100)
+        : 'Tài khoản hợp lệ',
+    defaultMessage:
+      typeof obj.defaultMessage === 'string' && obj.defaultMessage.trim()
+        ? obj.defaultMessage.trim().slice(0, 400)
+        : 'Không có cảnh báo bất thường cho tài khoản này. Bạn có thể tiếp tục sử dụng bình thường.',
+    defaultTone,
+    rules,
+    updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
+  };
+}
+
+function hydrateWorkspaceSite(
+  raw:
+    | {
+        officialDomain?: Partial<OfficialDomainConfig> | null;
+        promoBanner?: Partial<PromoBannerConfig> | null;
+        accountCheck?: AccountCheckConfig | null;
+      }
+    | null
+    | undefined
+): WorkspaceSiteData {
+  let officialDomain: OfficialDomainConfig | null = null;
+  if (raw?.officialDomain && typeof raw.officialDomain.url === 'string') {
+    const normalized = normalizeOfficialDomain(raw.officialDomain.url);
+    if (normalized) {
+      officialDomain = {
+        domain: normalized.domain,
+        url: normalized.url,
+        label:
+          typeof raw.officialDomain.label === 'string'
+            ? raw.officialDomain.label.slice(0, 80)
+            : 'Cổng tổng duy nhất',
+        note:
+          typeof raw.officialDomain.note === 'string'
+            ? raw.officialDomain.note.slice(0, 200)
+            : '',
+        updatedAt:
+          typeof raw.officialDomain.updatedAt === 'number'
+            ? raw.officialDomain.updatedAt
+            : Date.now(),
+      };
+    }
+  }
+  let promoBanner: PromoBannerConfig | null = null;
+  if (raw?.promoBanner && typeof raw.promoBanner === 'object') {
+    const img =
+      typeof raw.promoBanner.imageUrl === 'string'
+        ? normalizePromoImageUrl(raw.promoBanner.imageUrl)
+        : null;
+    const target =
+      typeof raw.promoBanner.targetUrl === 'string'
+        ? normalizeOfficialDomain(raw.promoBanner.targetUrl)
+        : null;
+    if (img && target) {
+      promoBanner = {
+        enabled: Boolean(raw.promoBanner.enabled),
+        imageUrl: img,
+        targetUrl: target.url,
+        domain: target.domain,
+        title:
+          typeof raw.promoBanner.title === 'string'
+            ? raw.promoBanner.title.slice(0, 120)
+            : '',
+        updatedAt:
+          typeof raw.promoBanner.updatedAt === 'number'
+            ? raw.promoBanner.updatedAt
+            : Date.now(),
+      };
+    }
+  }
+  const accountCheck = raw?.accountCheck ? normalizeAccountCheckConfig(raw.accountCheck) : null;
+  return { officialDomain, promoBanner, accountCheck };
+}
+
 function loadSiteConfig(): void {
   try {
     if (!fs.existsSync(SITE_CONFIG_PATH)) return;
@@ -237,27 +439,18 @@ function loadSiteConfig(): void {
       officialDomain?: Partial<OfficialDomainConfig> | null;
       linkGuard?: Partial<LinkGuardConfig> | null;
       promoBanner?: Partial<PromoBannerConfig> | null;
+      accountCheck?: AccountCheckConfig | null;
+      workspaces?: Record<string, Partial<WorkspaceSiteData>>;
     };
-    if (parsed.officialDomain && typeof parsed.officialDomain.url === 'string') {
-      const normalized = normalizeOfficialDomain(parsed.officialDomain.url);
-      if (normalized) {
-        officialDomainConfig = {
-          domain: normalized.domain,
-          url: normalized.url,
-          label:
-            typeof parsed.officialDomain.label === 'string'
-              ? parsed.officialDomain.label.slice(0, 80)
-              : 'Cổng tổng duy nhất',
-          note:
-            typeof parsed.officialDomain.note === 'string'
-              ? parsed.officialDomain.note.slice(0, 200)
-              : '',
-          updatedAt:
-            typeof parsed.officialDomain.updatedAt === 'number'
-              ? parsed.officialDomain.updatedAt
-              : Date.now(),
-        };
+    siteByWorkspace.clear();
+    if (parsed.workspaces && typeof parsed.workspaces === 'object') {
+      for (const [key, value] of Object.entries(parsed.workspaces)) {
+        if (!key || (key !== 'owner' && !key.startsWith('token:'))) continue;
+        siteByWorkspace.set(key, hydrateWorkspaceSite(value));
       }
+    } else if (parsed.officialDomain || parsed.promoBanner || parsed.accountCheck) {
+      // Di chuyển dữ liệu cũ về không gian riêng của Chủ sở hữu
+      siteByWorkspace.set('owner', hydrateWorkspaceSite(parsed));
     }
     if (parsed.linkGuard && typeof parsed.linkGuard === 'object') {
       const slug =
@@ -278,32 +471,6 @@ function loadSiteConfig(): void {
             : Date.now(),
       };
     }
-    if (parsed.promoBanner && typeof parsed.promoBanner === 'object') {
-      const img =
-        typeof parsed.promoBanner.imageUrl === 'string'
-          ? normalizePromoImageUrl(parsed.promoBanner.imageUrl)
-          : null;
-      const target =
-        typeof parsed.promoBanner.targetUrl === 'string'
-          ? normalizeOfficialDomain(parsed.promoBanner.targetUrl)
-          : null;
-      if (img && target) {
-        promoBannerConfig = {
-          enabled: Boolean(parsed.promoBanner.enabled),
-          imageUrl: img,
-          targetUrl: target.url,
-          domain: target.domain,
-          title:
-            typeof parsed.promoBanner.title === 'string'
-              ? parsed.promoBanner.title.slice(0, 120)
-              : '',
-          updatedAt:
-            typeof parsed.promoBanner.updatedAt === 'number'
-              ? parsed.promoBanner.updatedAt
-              : Date.now(),
-        };
-      }
-    }
   } catch (err) {
     console.warn('Could not load site config:', err);
   }
@@ -315,11 +482,14 @@ function saveSiteConfig(): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
+    const workspacesObj: Record<string, WorkspaceSiteData> = {};
+    for (const [key, value] of siteByWorkspace.entries()) {
+      workspacesObj[key] = value;
+    }
     const payload = {
-      version: 1,
-      officialDomain: officialDomainConfig,
+      version: 2,
       linkGuard: linkGuardConfig,
-      promoBanner: promoBannerConfig,
+      workspaces: workspacesObj,
     };
     const tempPath = `${SITE_CONFIG_PATH}.tmp`;
     fs.writeFileSync(tempPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
@@ -331,8 +501,9 @@ function saveSiteConfig(): void {
 
 loadSiteConfig();
 
-function findBasePortal(id: string): PortalRecord | undefined {
-  return PORTALS_DATA.find((p) => p.id === id) ?? customPortals.get(id);
+function findBasePortal(workspaceKey: string, id: string): PortalRecord | undefined {
+  const ws = ensureWorkspacePortals(workspaceKey);
+  return PORTALS_DATA.find((p) => p.id === id) ?? ws.customPortals.get(id);
 }
 
 function makePortalId(name: string): string {
@@ -347,37 +518,33 @@ function makePortalId(name: string): string {
     .slice(0, 40);
 }
 
-function loadPortalsStore(): void {
-  try {
-    if (!fs.existsSync(PORTALS_STORE_PATH)) return;
-    const raw = fs.readFileSync(PORTALS_STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<PersistedPortalsStore>;
-    customPortals.clear();
-    if (Array.isArray(parsed.customPortals)) {
-      for (const item of parsed.customPortals) {
-        if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.name !== 'string') {
-          continue;
-        }
-        const id = item.id.trim().toLowerCase();
-        if (!id || PORTALS_DATA.some((p) => p.id === id)) continue;
-        customPortals.set(id, {
-          id,
-          name: item.name.trim().slice(0, 40),
-          years: typeof item.years === 'string' && item.years.trim() ? item.years.trim().slice(0, 30) : 'Mới ra mắt',
-          country: typeof item.country === 'string' && item.country.trim() ? item.country.trim().slice(0, 60) : 'Quốc tế',
-          rating: item.rating && VALID_RATINGS.has(item.rating) ? item.rating : 'Trung bình',
-          score: typeof item.score === 'string' && item.score.trim() ? item.score.trim().slice(0, 10) : '7',
-          rate: typeof item.rate === 'string' && item.rate.trim() ? item.rate.trim().slice(0, 12) : '70%',
-          note: typeof item.note === 'string' && item.note.trim() ? item.note.trim().slice(0, 240) : 'Chưa có ghi chú',
-          isCustom: true,
-        });
+function hydrateWorkspacePortals(raw: Partial<WorkspacePortalsData> | null | undefined) {
+  const overrides = new Map<string, PortalOverride>();
+  const customPortals = new Map<string, PortalRecord>();
+  if (Array.isArray(raw?.customPortals)) {
+    for (const item of raw.customPortals) {
+      if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.name !== 'string') {
+        continue;
       }
+      const id = item.id.trim().toLowerCase();
+      if (!id || PORTALS_DATA.some((p) => p.id === id)) continue;
+      customPortals.set(id, {
+        id,
+        name: item.name.trim().slice(0, 40),
+        years: typeof item.years === 'string' && item.years.trim() ? item.years.trim().slice(0, 30) : 'Mới ra mắt',
+        country: typeof item.country === 'string' && item.country.trim() ? item.country.trim().slice(0, 60) : 'Quốc tế',
+        rating: item.rating && VALID_RATINGS.has(item.rating) ? item.rating : 'Trung bình',
+        score: typeof item.score === 'string' && item.score.trim() ? item.score.trim().slice(0, 10) : '7',
+        rate: typeof item.rate === 'string' && item.rate.trim() ? item.rate.trim().slice(0, 12) : '70%',
+        note: typeof item.note === 'string' && item.note.trim() ? item.note.trim().slice(0, 240) : 'Chưa có ghi chú',
+        isCustom: true,
+      });
     }
-    if (!parsed.overrides || typeof parsed.overrides !== 'object') return;
-    portalOverrides.clear();
-    for (const [id, entry] of Object.entries(parsed.overrides)) {
+  }
+  if (raw?.overrides && typeof raw.overrides === 'object') {
+    for (const [id, entry] of Object.entries(raw.overrides)) {
       if (!entry || typeof entry !== 'object') continue;
-      if (!findBasePortal(id)) continue;
+      if (!PORTALS_DATA.some((p) => p.id === id) && !customPortals.has(id)) continue;
       const clean: PortalOverride = {
         updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now(),
         updatedBy: typeof entry.updatedBy === 'string' ? entry.updatedBy.slice(0, 60) : 'Người dùng',
@@ -388,7 +555,28 @@ function loadPortalsStore(): void {
       if (typeof entry.rate === 'string') clean.rate = entry.rate.slice(0, 12);
       if (typeof entry.flagged === 'boolean') clean.flagged = entry.flagged;
       if (typeof entry.flagReason === 'string') clean.flagReason = entry.flagReason.slice(0, 200);
-      portalOverrides.set(id, clean);
+      overrides.set(id, clean);
+    }
+  }
+  return { overrides, customPortals };
+}
+
+function loadPortalsStore(): void {
+  try {
+    if (!fs.existsSync(PORTALS_STORE_PATH)) return;
+    const raw = fs.readFileSync(PORTALS_STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<PersistedPortalsStore> & {
+      workspaces?: Record<string, Partial<WorkspacePortalsData>>;
+    };
+    portalsByWorkspace.clear();
+    if (parsed.workspaces && typeof parsed.workspaces === 'object') {
+      for (const [key, value] of Object.entries(parsed.workspaces)) {
+        if (!key || (key !== 'owner' && !key.startsWith('token:'))) continue;
+        portalsByWorkspace.set(key, hydrateWorkspacePortals(value));
+      }
+    } else if (parsed.overrides || parsed.customPortals) {
+      // Di chuyển dữ liệu cổng cũ về không gian riêng của Chủ sở hữu
+      portalsByWorkspace.set('owner', hydrateWorkspacePortals(parsed));
     }
   } catch (err) {
     console.warn('Could not load persisted portals store:', err);
@@ -401,25 +589,28 @@ function savePortalsStore(): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
-    const overridesObj: Record<string, PortalOverride> = {};
-    for (const [id, value] of portalOverrides.entries()) {
-      overridesObj[id] = value;
+    const workspacesObj: Record<string, WorkspacePortalsData> = {};
+    for (const [key, ws] of portalsByWorkspace.entries()) {
+      const overridesObj: Record<string, PortalOverride> = {};
+      for (const [id, value] of ws.overrides.entries()) {
+        overridesObj[id] = value;
+      }
+      workspacesObj[key] = {
+        overrides: overridesObj,
+        customPortals: Array.from(ws.customPortals.values()),
+      };
     }
-    const payload: PersistedPortalsStore = {
-      version: 1,
-      overrides: overridesObj,
-      customPortals: Array.from(customPortals.values()),
-    };
     const tempPath = `${PORTALS_STORE_PATH}.tmp`;
-    fs.writeFileSync(tempPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+    fs.writeFileSync(tempPath, JSON.stringify({ version: 2, workspaces: workspacesObj }), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tempPath, PORTALS_STORE_PATH);
   } catch (err) {
     console.warn('Could not save portals store:', err);
   }
 }
 
-function getMergedPortal(base: PortalRecord): PortalRecord {
-  const override = portalOverrides.get(base.id);
+function getMergedPortal(workspaceKey: string, base: PortalRecord): PortalRecord {
+  const ws = ensureWorkspacePortals(workspaceKey);
+  const override = ws.overrides.get(base.id);
   if (!override) return { ...base };
   return {
     ...base,
@@ -434,8 +625,11 @@ function getMergedPortal(base: PortalRecord): PortalRecord {
   };
 }
 
-function getMergedPortals(): PortalRecord[] {
-  return [...PORTALS_DATA, ...Array.from(customPortals.values())].map(getMergedPortal);
+function getMergedPortals(workspaceKey: string): PortalRecord[] {
+  const ws = ensureWorkspacePortals(workspaceKey);
+  return [...PORTALS_DATA, ...Array.from(ws.customPortals.values())].map((p) =>
+    getMergedPortal(workspaceKey, p)
+  );
 }
 
 function getActorDisplayName(session?: SessionRecord): string {
@@ -866,7 +1060,10 @@ async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
   app.use((req, res, next) => {
-    if (req.method === 'PUT' && req.path === '/api/config/promo-banner') {
+    if (
+      (req.method === 'PUT' && req.path === '/api/config/promo-banner') ||
+      (req.method === 'PUT' && req.path === '/api/config/account-check')
+    ) {
       next();
       return;
     }
@@ -1145,7 +1342,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // Dữ liệu cổng: chỉ Chủ sở hữu hoặc Khách có phạm vi toàn hệ thống mới xem được
+  // Dữ liệu cổng: tách biệt hoàn toàn theo từng token (owner hoặc token:<id>)
   app.get('/api/portals', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
       res.status(403).json({
@@ -1153,10 +1350,11 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    res.json({ portals: getMergedPortals() });
+    const wsKey = getWorkspaceKey(req.session);
+    res.json({ portals: getMergedPortals(wsKey) });
   });
 
-  // Thêm cổng mới (Admin và khách được cấp token/link toàn hệ thống)
+  // Thêm cổng mới (chỉ lưu trong không gian riêng của token đang đăng nhập)
   app.post('/api/portals', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
       res.status(403).json({
@@ -1164,6 +1362,8 @@ async function startServer(): Promise<void> {
       });
       return;
     }
+    const wsKey = getWorkspaceKey(req.session);
+    const ws = ensureWorkspacePortals(wsKey);
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const rawName = typeof body.name === 'string' ? body.name.trim() : '';
@@ -1176,8 +1376,8 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: 'Mã cổng chỉ nên chứa chữ cái hoặc chữ số.' });
       return;
     }
-    if (findBasePortal(id)) {
-      res.status(409).json({ error: `Cổng "${rawName.toUpperCase()}" đã tồn tại trong danh sách.` });
+    if (findBasePortal(wsKey, id)) {
+      res.status(409).json({ error: `Cổng "${rawName.toUpperCase()}" đã tồn tại trong danh sách của bạn.` });
       return;
     }
 
@@ -1219,20 +1419,20 @@ async function startServer(): Promise<void> {
       isCustom: true,
     };
 
-    customPortals.set(id, created);
-    portalOverrides.set(id, {
+    ws.customPortals.set(id, created);
+    ws.overrides.set(id, {
       updatedAt: Date.now(),
       updatedBy: getActorDisplayName(req.session),
     });
     savePortalsStore();
 
     res.status(201).json({
-      portal: getMergedPortal(created),
-      portals: getMergedPortals(),
+      portal: getMergedPortal(wsKey, created),
+      portals: getMergedPortals(wsKey),
     });
   });
 
-  // Xóa cổng tự thêm (không xóa cổng mặc định)
+  // Xóa cổng tự thêm trong không gian riêng của token hiện tại
   app.delete('/api/portals/:id', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
       res.status(403).json({
@@ -1240,18 +1440,20 @@ async function startServer(): Promise<void> {
       });
       return;
     }
+    const wsKey = getWorkspaceKey(req.session);
+    const ws = ensureWorkspacePortals(wsKey);
     const id = String(req.params.id || '').trim().toLowerCase();
-    if (!customPortals.has(id)) {
-      res.status(404).json({ error: 'Chỉ có thể xóa các cổng được thêm mới.' });
+    if (!ws.customPortals.has(id)) {
+      res.status(404).json({ error: 'Chỉ có thể xóa các cổng được thêm mới trong phiên của bạn.' });
       return;
     }
-    customPortals.delete(id);
-    portalOverrides.delete(id);
+    ws.customPortals.delete(id);
+    ws.overrides.delete(id);
     savePortalsStore();
-    res.json({ portals: getMergedPortals() });
+    res.json({ portals: getMergedPortals(wsKey) });
   });
 
-  // Chỉnh sửa trạng thái cổng (Không OK / đánh giá / tỷ lệ / điểm / ghi chú) — đồng bộ cho mọi người có token/link
+  // Chỉnh sửa trạng thái cổng — tách biệt hoàn toàn theo từng token
   app.patch('/api/portals/:id', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
       res.status(403).json({
@@ -1259,16 +1461,18 @@ async function startServer(): Promise<void> {
       });
       return;
     }
+    const wsKey = getWorkspaceKey(req.session);
+    const ws = ensureWorkspacePortals(wsKey);
 
     const id = String(req.params.id || '').trim();
-    const base = findBasePortal(id);
+    const base = findBasePortal(wsKey, id);
     if (!base) {
       res.status(404).json({ error: 'Không tìm thấy mã cổng cần chỉnh sửa.' });
       return;
     }
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const existing = portalOverrides.get(id);
+    const existing = ws.overrides.get(id);
     const nextOverride: PortalOverride = {
       ...(existing || {}),
       updatedAt: Date.now(),
@@ -1337,16 +1541,16 @@ async function startServer(): Promise<void> {
       nextOverride.note = body.note.trim().slice(0, 240) || 'Chưa có ghi chú';
     }
 
-    portalOverrides.set(id, nextOverride);
+    ws.overrides.set(id, nextOverride);
     savePortalsStore();
 
     res.json({
-      portal: getMergedPortal(base),
-      portals: getMergedPortals(),
+      portal: getMergedPortal(wsKey, base),
+      portals: getMergedPortals(wsKey),
     });
   });
 
-  // Khôi phục một cổng về dữ liệu mặc định
+  // Khôi phục một cổng về dữ liệu gốc (chỉ trong không gian của token hiện tại)
   app.post('/api/portals/:id/reset', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
       res.status(403).json({
@@ -1354,31 +1558,41 @@ async function startServer(): Promise<void> {
       });
       return;
     }
+    const wsKey = getWorkspaceKey(req.session);
+    const ws = ensureWorkspacePortals(wsKey);
 
     const id = String(req.params.id || '').trim();
-    const base = findBasePortal(id);
+    const base = findBasePortal(wsKey, id);
     if (!base) {
       res.status(404).json({ error: 'Không tìm thấy mã cổng cần khôi phục.' });
       return;
     }
 
-    portalOverrides.delete(id);
+    ws.overrides.delete(id);
     savePortalsStore();
 
     res.json({
-      portal: getMergedPortal(base),
-      portals: getMergedPortals(),
+      portal: getMergedPortal(wsKey, base),
+      portals: getMergedPortals(wsKey),
     });
   });
 
-  // Chỉ Chủ sở hữu: khôi phục toàn bộ cổng về dữ liệu gốc
-  app.post('/api/portals/reset-all', requireOwner, (_req, res) => {
-    portalOverrides.clear();
+  // Khôi phục toàn bộ cổng về dữ liệu gốc (chỉ trong không gian của token hiện tại)
+  app.post('/api/portals/reset-all', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+    const wsKey = getWorkspaceKey(req.session);
+    const ws = ensureWorkspacePortals(wsKey);
+    ws.overrides.clear();
     savePortalsStore();
-    res.json({ portals: getMergedPortals() });
+    res.json({ portals: getMergedPortals(wsKey) });
   });
 
-  // Domain uy tín — cổng tổng duy nhất (mọi người có token/link hệ thống đều xem được)
+  // Domain uy tín riêng theo từng token (mỗi token chỉnh riêng, không đồng bộ nhau)
   app.get('/api/config/official-domain', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
       res.status(403).json({
@@ -1386,11 +1600,17 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    res.json({ officialDomain: officialDomainConfig });
+    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    res.json({ officialDomain: ws.officialDomain });
   });
 
-  // Chỉ Chủ sở hữu: cấu hình / cập nhật domain uy tín cổng tổng duy nhất
-  app.put('/api/config/official-domain', requireOwner, (req, res) => {
+  app.put('/api/config/official-domain', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
     const rawDomain = typeof req.body?.domain === 'string' ? req.body.domain : '';
     const normalized = normalizeOfficialDomain(rawDomain);
     if (!normalized) {
@@ -1403,7 +1623,8 @@ async function startServer(): Promise<void> {
     const rawLabel = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
     const rawNote = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
 
-    officialDomainConfig = {
+    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    ws.officialDomain = {
       domain: normalized.domain,
       url: normalized.url,
       label: rawLabel.slice(0, 80) || 'Cổng tổng duy nhất',
@@ -1411,17 +1632,23 @@ async function startServer(): Promise<void> {
       updatedAt: Date.now(),
     };
     saveSiteConfig();
-    res.json({ officialDomain: officialDomainConfig });
+    res.json({ officialDomain: ws.officialDomain });
   });
 
-  // Chỉ Chủ sở hữu: gỡ cấu hình domain uy tín cổng tổng duy nhất
-  app.delete('/api/config/official-domain', requireOwner, (_req, res) => {
-    officialDomainConfig = null;
+  app.delete('/api/config/official-domain', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    ws.officialDomain = null;
     saveSiteConfig();
     res.json({ officialDomain: null });
   });
 
-  // Banner quảng cáo hiển thị trên đầu trang (mọi người có token/link hệ thống đều xem được)
+  // Banner quảng cáo riêng theo từng token (cả Admin và người dùng token đều tự up riêng)
   app.get('/api/config/promo-banner', requireAuth, (req: AuthedRequest, res) => {
     if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
       res.status(403).json({
@@ -1429,15 +1656,21 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    res.json({ promoBanner: promoBannerConfig });
+    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    res.json({ promoBanner: ws.promoBanner });
   });
 
-  // Chỉ Chủ sở hữu: lưu / cập nhật banner quảng cáo kèm ảnh và domain đích
   app.put(
     '/api/config/promo-banner',
-    requireOwner,
+    requireAuth,
     express.json({ limit: '1.5mb' }),
-    (req, res) => {
+    (req: AuthedRequest, res) => {
+      if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+        res.status(403).json({
+          error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+        });
+        return;
+      }
       const rawImage = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl : '';
       const rawTarget = typeof req.body?.targetUrl === 'string' ? req.body.targetUrl : '';
       const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
@@ -1459,7 +1692,8 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      promoBannerConfig = {
+      const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+      ws.promoBanner = {
         enabled,
         imageUrl: safeImage,
         targetUrl: normalizedTarget.url,
@@ -1468,15 +1702,70 @@ async function startServer(): Promise<void> {
         updatedAt: Date.now(),
       };
       saveSiteConfig();
-      res.json({ promoBanner: promoBannerConfig });
+      res.json({ promoBanner: ws.promoBanner });
     }
   );
 
-  // Chỉ Chủ sở hữu: xóa banner quảng cáo
-  app.delete('/api/config/promo-banner', requireOwner, (_req, res) => {
-    promoBannerConfig = null;
+  app.delete('/api/config/promo-banner', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    ws.promoBanner = null;
     saveSiteConfig();
     res.json({ promoBanner: null });
+  });
+
+  // Cấu hình Check tài khoản riêng theo từng token
+  app.get('/api/config/account-check', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    res.json({ accountCheck: ws.accountCheck });
+  });
+
+  app.put(
+    '/api/config/account-check',
+    requireAuth,
+    express.json({ limit: '64kb' }),
+    (req: AuthedRequest, res) => {
+      if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+        res.status(403).json({
+          error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+        });
+        return;
+      }
+      const normalized = normalizeAccountCheckConfig(req.body);
+      if (!normalized) {
+        res.status(400).json({ error: 'Cấu hình Check tài khoản không hợp lệ.' });
+        return;
+      }
+      normalized.updatedAt = Date.now();
+      const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+      ws.accountCheck = normalized;
+      saveSiteConfig();
+      res.json({ accountCheck: ws.accountCheck });
+    }
+  );
+
+  app.delete('/api/config/account-check', requireAuth, (req: AuthedRequest, res) => {
+    if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
+      res.status(403).json({
+        error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.',
+      });
+      return;
+    }
+    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    ws.accountCheck = null;
+    saveSiteConfig();
+    res.json({ accountCheck: null });
   });
 
   // Chỉ Chủ sở hữu: lấy cấu hình bảo vệ link gốc & domain chia sẻ thay thế

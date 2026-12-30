@@ -17,6 +17,9 @@ import {
   getAllMergedPortals,
   getAuthMode,
   getMergedPortal,
+  getWorkspaceKey,
+  getWorkspacePortals,
+  getWorkspaceSite,
   hashOwnerToken,
   hmacSha256Hex,
   isOwnerTokenValid,
@@ -25,6 +28,7 @@ import {
   loadSiteConfig,
   makeCookieHeader,
   makePortalId,
+  normalizeAccountCheckConfig,
   normalizeEntrySlug,
   normalizeOfficialDomain,
   normalizePromoImageUrl,
@@ -479,16 +483,18 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json({ token: serializeShareToken(record) });
   }
 
-  // 9. Danh sách cổng
+  // 9. Danh sách cổng (riêng theo từng workspace)
   if (method === 'GET' && path === '/api/portals') {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
+    const wsKey = getWorkspaceKey(session);
     const pStore = await loadPortalsStore(kv);
-    return json({ portals: getAllMergedPortals(pStore) });
+    const ws = getWorkspacePortals(pStore, wsKey);
+    return json({ portals: getAllMergedPortals(ws) });
   }
 
-  // 9b. Thêm cổng mới
+  // 9b. Thêm cổng mới (chỉ lưu trong workspace của token/owner hiện tại)
   if (method === 'POST' && path === '/api/portals') {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
@@ -502,8 +508,10 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (!id) {
       return json({ error: 'Mã cổng chỉ nên chứa chữ cái hoặc chữ số.' }, 400);
     }
+    const wsKey = getWorkspaceKey(session);
     const pStore = await loadPortalsStore(kv);
-    if (PORTALS_DATA.some((p) => p.id === id) || pStore.customPortals.some((p) => p.id === id)) {
+    const ws = getWorkspacePortals(pStore, wsKey);
+    if (PORTALS_DATA.some((p) => p.id === id) || ws.customPortals.some((p) => p.id === id)) {
       return json({ error: `Cổng "${rawName.toUpperCase()}" đã tồn tại trong danh sách.` }, 409);
     }
     const ratingRaw = typeof body.rating === 'string' ? body.rating : 'Trung bình';
@@ -537,44 +545,48 @@ export const onRequest: PagesFunction<Env> = async (context) => {
               : 'Mới cập nhật, nên theo dõi thêm',
       isCustom: true,
     };
-    pStore.customPortals.push(created);
-    pStore.overrides[id] = {
+    ws.customPortals.push(created);
+    ws.overrides[id] = {
       updatedAt: Date.now(),
       updatedBy: getActorDisplayName(session),
     };
     await savePortalsStore(kv, pStore);
-    return json({ portal: getMergedPortal(created, pStore.overrides), portals: getAllMergedPortals(pStore) }, 201);
+    return json({ portal: getMergedPortal(created, ws.overrides), portals: getAllMergedPortals(ws) }, 201);
   }
 
-  // 9c. Xóa cổng tự thêm
+  // 9c. Xóa cổng tự thêm trong workspace hiện tại
   if (method === 'DELETE' && path.startsWith('/api/portals/')) {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
     const id = decodeURIComponent(path.slice('/api/portals/'.length)).toLowerCase();
+    const wsKey = getWorkspaceKey(session);
     const pStore = await loadPortalsStore(kv);
-    const idx = pStore.customPortals.findIndex((p) => p.id === id);
+    const ws = getWorkspacePortals(pStore, wsKey);
+    const idx = ws.customPortals.findIndex((p) => p.id === id);
     if (idx === -1) {
       return json({ error: 'Chỉ có thể xóa các cổng được thêm mới.' }, 404);
     }
-    pStore.customPortals.splice(idx, 1);
-    delete pStore.overrides[id];
+    ws.customPortals.splice(idx, 1);
+    delete ws.overrides[id];
     await savePortalsStore(kv, pStore);
-    return json({ portals: getAllMergedPortals(pStore) });
+    return json({ portals: getAllMergedPortals(ws) });
   }
 
-  // 10. Khôi phục toàn bộ cổng (Owner)
+  // 10. Khôi phục toàn bộ chỉnh sửa cổng trong workspace hiện tại
   if (method === 'POST' && path === '/api/portals/reset-all') {
-    if (session.role !== 'owner') {
-      return json({ error: 'Chỉ chủ sở hữu mới có quyền khôi phục toàn bộ cổng.' }, 403);
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
+    const wsKey = getWorkspaceKey(session);
     const pStore = await loadPortalsStore(kv);
-    pStore.overrides = {};
+    const ws = getWorkspacePortals(pStore, wsKey);
+    ws.overrides = {};
     await savePortalsStore(kv, pStore);
-    return json({ portals: getAllMergedPortals(pStore) });
+    return json({ portals: getAllMergedPortals(ws) });
   }
 
-  // 11. Khôi phục một cổng
+  // 11. Khôi phục một cổng trong workspace hiện tại
   if (method === 'POST' && path.startsWith('/api/portals/') && path.endsWith('/reset')) {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
@@ -582,36 +594,39 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     const id = decodeURIComponent(
       path.slice('/api/portals/'.length, path.length - '/reset'.length)
     );
+    const wsKey = getWorkspaceKey(session);
     const pStore = await loadPortalsStore(kv);
+    const ws = getWorkspacePortals(pStore, wsKey);
     const base =
-      PORTALS_DATA.find((p) => p.id === id) ?? pStore.customPortals.find((p) => p.id === id);
+      PORTALS_DATA.find((p) => p.id === id) ?? ws.customPortals.find((p) => p.id === id);
     if (!base) {
       return json({ error: 'Không tìm thấy mã cổng cần khôi phục.' }, 404);
     }
-    delete pStore.overrides[id];
+    delete ws.overrides[id];
     await savePortalsStore(kv, pStore);
     return json({
-      portal: getMergedPortal(base, pStore.overrides),
-      portals: getAllMergedPortals(pStore),
+      portal: getMergedPortal(base, ws.overrides),
+      portals: getAllMergedPortals(ws),
     });
   }
 
-  // 12. Chỉnh sửa trạng thái một cổng
+  // 12. Chỉnh sửa trạng thái một cổng trong workspace hiện tại
   if (method === 'PATCH' && path.startsWith('/api/portals/')) {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
     const id = decodeURIComponent(path.slice('/api/portals/'.length));
+    const wsKey = getWorkspaceKey(session);
     const pStore = await loadPortalsStore(kv);
+    const ws = getWorkspacePortals(pStore, wsKey);
     const base =
-      PORTALS_DATA.find((p) => p.id === id) ?? pStore.customPortals.find((p) => p.id === id);
+      PORTALS_DATA.find((p) => p.id === id) ?? ws.customPortals.find((p) => p.id === id);
     if (!base) {
       return json({ error: 'Không tìm thấy mã cổng cần chỉnh sửa.' }, 404);
     }
     const body = await readBody(request);
-    const overrides = pStore.overrides;
     const nextOverride: PortalOverride = {
-      ...(overrides[id] || {}),
+      ...(ws.overrides[id] || {}),
       updatedAt: Date.now(),
       updatedBy: getActorDisplayName(session),
     };
@@ -663,25 +678,24 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       nextOverride.note = body.note.trim().slice(0, 240) || 'Chưa có ghi chú';
     }
 
-    pStore.overrides[id] = nextOverride;
+    ws.overrides[id] = nextOverride;
     await savePortalsStore(kv, pStore);
     return json({
-      portal: getMergedPortal(base, pStore.overrides),
-      portals: getAllMergedPortals(pStore),
+      portal: getMergedPortal(base, ws.overrides),
+      portals: getAllMergedPortals(ws),
     });
   }
 
-  // 13–15. Domain uy tín — cổng tổng duy nhất
+  // 13–15. Domain uy tín — cổng tổng riêng theo từng workspace
   if (path === '/api/config/official-domain') {
-    if (method === 'GET') {
-      if (session.scope === 'transfer' && session.role !== 'owner') {
-        return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
-      }
-      const siteConfig = await loadSiteConfig(kv);
-      return json({ officialDomain: siteConfig.officialDomain });
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    if (session.role !== 'owner') {
-      return json({ error: 'Chỉ chủ sở hữu mới có quyền cấu hình domain cổng tổng.' }, 403);
+    const wsKey = getWorkspaceKey(session);
+    if (method === 'GET') {
+      const siteConfig = await loadSiteConfig(kv);
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      return json({ officialDomain: ws.officialDomain });
     }
     if (method === 'PUT') {
       const body = await readBody(request);
@@ -693,7 +707,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         );
       }
       const siteConfig = await loadSiteConfig(kv);
-      siteConfig.officialDomain = {
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      ws.officialDomain = {
         domain: normalized.domain,
         url: normalized.url,
         label:
@@ -704,27 +719,27 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         updatedAt: Date.now(),
       };
       await saveSiteConfig(kv, siteConfig);
-      return json({ officialDomain: siteConfig.officialDomain });
+      return json({ officialDomain: ws.officialDomain });
     }
     if (method === 'DELETE') {
       const siteConfig = await loadSiteConfig(kv);
-      siteConfig.officialDomain = null;
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      ws.officialDomain = null;
       await saveSiteConfig(kv, siteConfig);
       return json({ officialDomain: null });
     }
   }
 
-  // 15b. Banner quảng cáo hiển thị trên đầu trang
+  // 15b. Banner quảng cáo riêng theo từng workspace
   if (path === '/api/config/promo-banner') {
-    if (method === 'GET') {
-      if (session.scope === 'transfer' && session.role !== 'owner') {
-        return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
-      }
-      const siteConfig = await loadSiteConfig(kv);
-      return json({ promoBanner: siteConfig.promoBanner });
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    if (session.role !== 'owner') {
-      return json({ error: 'Chỉ chủ sở hữu mới có quyền cấu hình banner quảng cáo.' }, 403);
+    const wsKey = getWorkspaceKey(session);
+    if (method === 'GET') {
+      const siteConfig = await loadSiteConfig(kv);
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      return json({ promoBanner: ws.promoBanner });
     }
     if (method === 'PUT') {
       const body = await readBody(request);
@@ -743,7 +758,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         );
       }
       const siteConfig = await loadSiteConfig(kv);
-      siteConfig.promoBanner = {
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      ws.promoBanner = {
         enabled: body.enabled !== false,
         imageUrl: safeImage,
         targetUrl: normalizedTarget.url,
@@ -752,13 +768,46 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         updatedAt: Date.now(),
       };
       await saveSiteConfig(kv, siteConfig);
-      return json({ promoBanner: siteConfig.promoBanner });
+      return json({ promoBanner: ws.promoBanner });
     }
     if (method === 'DELETE') {
       const siteConfig = await loadSiteConfig(kv);
-      siteConfig.promoBanner = null;
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      ws.promoBanner = null;
       await saveSiteConfig(kv, siteConfig);
       return json({ promoBanner: null });
+    }
+  }
+
+  // 15c. Cấu hình Check tài khoản riêng theo từng workspace
+  if (path === '/api/config/account-check') {
+    if (session.scope === 'transfer' && session.role !== 'owner') {
+      return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
+    }
+    const wsKey = getWorkspaceKey(session);
+    if (method === 'GET') {
+      const siteConfig = await loadSiteConfig(kv);
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      return json({ accountCheck: ws.accountCheck ?? null });
+    }
+    if (method === 'PUT') {
+      const body = await readBody(request);
+      const normalized = normalizeAccountCheckConfig(body);
+      if (!normalized) {
+        return json({ error: 'Cấu hình Check tài khoản không hợp lệ. Vui lòng kiểm tra lại dữ liệu nhập.' }, 400);
+      }
+      const siteConfig = await loadSiteConfig(kv);
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      ws.accountCheck = normalized;
+      await saveSiteConfig(kv, siteConfig);
+      return json({ accountCheck: ws.accountCheck });
+    }
+    if (method === 'DELETE') {
+      const siteConfig = await loadSiteConfig(kv);
+      const ws = getWorkspaceSite(siteConfig, wsKey);
+      ws.accountCheck = null;
+      await saveSiteConfig(kv, siteConfig);
+      return json({ accountCheck: null });
     }
   }
 

@@ -13,6 +13,9 @@ export interface LookupJob {
   rating?: PortalRating;
   rate?: string;
   flagged?: boolean;
+  mode?: 'portal' | 'account';
+  outcomeTone?: 'success' | 'warning' | 'danger' | 'info';
+  outcomeText?: string;
 }
 
 interface LookupLoadingOverlayProps {
@@ -21,10 +24,16 @@ interface LookupLoadingOverlayProps {
   onCancel: () => void;
 }
 
-const STEP_LABELS = [
+const PORTAL_STEP_LABELS = [
   'Xác nhận mã cổng tra cứu',
   'Đối chiếu mức đánh giá và tỷ lệ',
   'Tổng hợp hồ sơ hiển thị',
+];
+
+const ACCOUNT_STEP_LABELS = [
+  'Xác nhận tên tài khoản kiểm tra',
+  'Đối chiếu trạng thái tài khoản',
+  'Tổng hợp thông báo kết quả',
 ];
 
 const DIAL_RADIUS = 46;
@@ -96,19 +105,31 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
     };
   }, [job, onComplete, onCancel]);
 
+  const isAccountMode = job?.mode === 'account';
+  const stepLabels = isAccountMode ? ACCOUNT_STEP_LABELS : PORTAL_STEP_LABELS;
+
   const activeStep = stage === 'done' ? 3 : progress < 34 ? 0 : progress < 72 ? 1 : 2;
 
-  const isRiskOutcome =
-    Boolean(job?.flagged) || job?.rating === 'Kém';
-  const isCautionOutcome = job?.rating === 'Trung bình' && !isRiskOutcome;
+  const isRiskOutcome = isAccountMode
+    ? job?.outcomeTone === 'danger'
+    : Boolean(job?.flagged) || job?.rating === 'Kém';
+  const isCautionOutcome = isAccountMode
+    ? job?.outcomeTone === 'warning'
+    : job?.rating === 'Trung bình' && !isRiskOutcome;
 
-  const outcomeTone = !job?.found
-    ? 'bad'
-    : isRiskOutcome
+  const outcomeTone = isAccountMode
+    ? job?.outcomeTone === 'danger'
       ? 'bad'
-      : isCautionOutcome
+      : job?.outcomeTone === 'warning'
         ? 'mid'
-        : 'good';
+        : 'good'
+    : !job?.found
+      ? 'bad'
+      : isRiskOutcome
+        ? 'bad'
+        : isCautionOutcome
+          ? 'mid'
+          : 'good';
 
   const arcStroke =
     stage === 'done'
@@ -132,7 +153,7 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
           transition={{ duration: 0.2 }}
           role="dialog"
           aria-modal="true"
-          aria-label="Đang tra cứu mã cổng"
+          aria-label={isAccountMode ? 'Đang kiểm tra tài khoản' : 'Đang tra cứu mã cổng'}
           className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/62 backdrop-blur-md"
         >
           <motion.div
@@ -161,10 +182,14 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
                 <div className="min-w-0">
                   <p className="text-[11.5px] font-medium text-[var(--text-muted)]">
                     {stage === 'scanning'
-                      ? 'Đang kiểm tra hồ sơ'
-                      : job.found
-                        ? 'Hoàn tất tra cứu'
-                        : 'Không có trong danh sách'}
+                      ? isAccountMode
+                        ? 'Đang kiểm tra tài khoản'
+                        : 'Đang kiểm tra hồ sơ'
+                      : isAccountMode
+                        ? 'Hoàn tất kiểm tra'
+                        : job.found
+                          ? 'Hoàn tất tra cứu'
+                          : 'Không có trong danh sách'}
                   </p>
                   <h3 className="font-display text-[17px] font-bold tracking-tight text-[var(--accent-gold)] uppercase truncate leading-tight">
                     {job.label}
@@ -373,16 +398,18 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
                   }`}
                 >
                   {stage === 'done'
-                    ? !job.found
-                      ? 'Không tìm thấy mã cổng phù hợp'
-                      : job.flagged
-                        ? 'Phát hiện cảnh báo rủi ro · Đang mở hồ sơ…'
-                        : job.rating && job.rate
-                          ? `Mức ${job.rating} (${job.rate}) · Đang mở chi tiết…`
-                          : 'Đã đối chiếu xong · Đang mở chi tiết…'
-                    : STEP_LABELS[Math.min(activeStep, STEP_LABELS.length - 1)]}
+                    ? isAccountMode
+                      ? job.outcomeText || 'Đã hoàn tất kiểm tra · Đang mở thông báo…'
+                      : !job.found
+                        ? 'Không tìm thấy mã cổng phù hợp'
+                        : job.flagged
+                          ? 'Phát hiện cảnh báo rủi ro · Đang mở hồ sơ…'
+                          : job.rating && job.rate
+                            ? `Mức ${job.rating} (${job.rate}) · Đang mở chi tiết…`
+                            : 'Đã đối chiếu xong · Đang mở chi tiết…'
+                    : stepLabels[Math.min(activeStep, stepLabels.length - 1)]}
                 </p>
-                {stage === 'done' && job.found && job.country && (
+                {stage === 'done' && !isAccountMode && job.found && job.country && (
                   <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
                     Khu vực máy chủ: {job.country}
                   </p>
@@ -415,7 +442,7 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
 
               {/* Danh sách 3 bước đối chiếu trực quan */}
               <ol className="divide-y divide-[var(--border-hairline)]/80 border-t border-b border-[var(--border-hairline)]/80">
-                {STEP_LABELS.map((label, idx) => {
+                {stepLabels.map((label, idx) => {
                   const isDone = idx < activeStep;
                   const isCurrent = stage === 'scanning' && idx === activeStep;
                   return (

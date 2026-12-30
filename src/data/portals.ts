@@ -40,6 +40,48 @@ export interface PromoBannerConfig {
   updatedAt: number;
 }
 
+export type AccountCheckTone = 'success' | 'warning' | 'danger' | 'info';
+export type AccountMatchMode = 'exact' | 'contains' | 'prefix';
+
+export interface AccountCheckRule {
+  id: string;
+  account: string;
+  matchMode: AccountMatchMode;
+  statusTitle: string;
+  message: string;
+  tone: AccountCheckTone;
+  extraNote?: string;
+  enabled: boolean;
+}
+
+export interface AccountCheckConfig {
+  heading: string;
+  subtitle: string;
+  placeholder: string;
+  buttonLabel: string;
+  delayMinMs: number;
+  delayMaxMs: number;
+  defaultTitle: string;
+  defaultMessage: string;
+  defaultTone: AccountCheckTone;
+  rules: AccountCheckRule[];
+  updatedAt: number;
+}
+
+export const DEFAULT_ACCOUNT_CHECK_CONFIG: AccountCheckConfig = {
+  heading: 'Check tài khoản',
+  subtitle: 'Nhập tên tài khoản để kiểm tra trạng thái và nhận thông báo ngay.',
+  placeholder: 'Nhập tên tài khoản (ví dụ: khachhang, vip888)...',
+  buttonLabel: 'Check tài khoản',
+  delayMinMs: 1200,
+  delayMaxMs: 2400,
+  defaultTitle: 'Tài khoản hợp lệ',
+  defaultMessage: 'Không có cảnh báo bất thường cho tài khoản này. Bạn có thể tiếp tục sử dụng bình thường.',
+  defaultTone: 'info',
+  rules: [],
+  updatedAt: 0,
+};
+
 export interface LookupHistoryEntry {
   id: string;
   portalId: string;

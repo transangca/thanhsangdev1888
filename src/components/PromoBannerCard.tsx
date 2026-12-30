@@ -14,6 +14,7 @@ interface PromoBannerCardProps {
   config: PromoBannerConfig | null;
   sessionToken: string | null;
   isOwner: boolean;
+  canEdit?: boolean;
   onChange: (next: PromoBannerConfig | null) => void;
   onUnauthorized: () => void;
   onNotify: (message: string) => void;
@@ -79,10 +80,12 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
   config,
   sessionToken,
   isOwner,
+  canEdit,
   onChange,
   onUnauthorized,
   onNotify,
 }) => {
+  const allowEdit = canEdit ?? isOwner;
   const [imageUrl, setImageUrl] = useState(config?.imageUrl || '');
   const [targetUrl, setTargetUrl] = useState(config?.targetUrl || '');
   const [title, setTitle] = useState(config?.title || '');
@@ -220,7 +223,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
     }
   })();
 
-  if (!isOwner) {
+  if (!allowEdit) {
     if (!config || !config.enabled) return null;
     return (
       <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
@@ -267,7 +270,9 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
               Banner quảng cáo trên đầu trang
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              Tải ảnh banner lên và nhập link domain — domain sẽ tự hiện nổi bật ngay trên đầu banner cho tất cả người dùng.
+              {isOwner
+                ? 'Tải ảnh banner và link domain riêng cho phiên quản trị. Mỗi token chia sẻ có banner và domain hoàn toàn khác nhau.'
+                : 'Banner và domain này chỉ áp dụng riêng cho token của bạn — không trùng hay ảnh hưởng tới Admin hoặc token khác.'}
             </p>
           </div>
         </div>
