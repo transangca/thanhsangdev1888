@@ -15,6 +15,8 @@ interface OfficialDomainCardProps {
   sessionToken: string | null;
   isOwner: boolean;
   canEdit?: boolean;
+  workspaceTokenId?: string | null;
+  workspaceLabel?: string;
   onChange: (next: OfficialDomainConfig | null) => void;
   onUnauthorized: () => void;
   onNotify: (message: string) => void;
@@ -50,6 +52,8 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
   sessionToken,
   isOwner,
   canEdit,
+  workspaceTokenId,
+  workspaceLabel,
   onChange,
   onUnauthorized,
   onNotify,
@@ -74,10 +78,16 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
     );
   }, [config]);
 
+  useEffect(() => {
+    setError(null);
+    setConfirmClear(false);
+  }, [workspaceTokenId]);
+
   const buildHeaders = (json = false): Record<string, string> => {
     const headers: Record<string, string> = {};
     if (json) headers['Content-Type'] = 'application/json';
     if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    if (workspaceTokenId) headers['X-Workspace-Token'] = workspaceTokenId;
     return headers;
   };
 
@@ -170,9 +180,11 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
               {allowEdit
-                ? isOwner
-                  ? 'Cấu hình địa chỉ chính thức riêng cho phiên quản trị của bạn. Mỗi token chia sẻ có domain hoàn toàn độc lập.'
-                  : 'Cấu hình domain riêng chỉ hiển thị cho token của bạn — không ảnh hưởng tới Admin hoặc token khác.'
+                ? workspaceTokenId
+                  ? `Đang chỉnh domain riêng cho token "${workspaceLabel || workspaceTokenId}" — không đồng bộ sang Admin hoặc token khác.`
+                  : isOwner
+                    ? 'Cấu hình địa chỉ chính thức riêng cho phiên quản trị của bạn. Mỗi token chia sẻ có domain hoàn toàn độc lập.'
+                    : 'Cấu hình domain riêng chỉ hiển thị cho token của bạn — không ảnh hưởng tới Admin hoặc token khác.'
                 : 'Địa chỉ chính thức duy nhất được xác thực trên hệ thống.'}
             </p>
           </div>

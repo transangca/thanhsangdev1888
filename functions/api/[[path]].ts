@@ -153,6 +153,22 @@ function getActorDisplayName(session: SessionRecord): string {
   return session.tokenLabel || 'Khách được chia sẻ';
 }
 
+function resolveWorkspaceKey(
+  request: Request,
+  session: SessionRecord,
+  store: Awaited<ReturnType<typeof loadAuthStore>>
+): string | null {
+  if (session.role !== 'owner') {
+    return getWorkspaceKey(session);
+  }
+  const requested = request.headers.get('x-workspace-token')?.trim() || '';
+  if (!requested || requested === 'owner') {
+    return 'owner';
+  }
+  const exists = store.shareTokens.some((t) => t.id === requested);
+  return exists ? `token:${requested}` : null;
+}
+
 export const onRequest: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
   const kv = env.APP_KV;
@@ -488,7 +504,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     const pStore = await loadPortalsStore(kv);
     const ws = getWorkspacePortals(pStore, wsKey);
     return json({ portals: getAllMergedPortals(ws) });
@@ -508,7 +525,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (!id) {
       return json({ error: 'Mã cổng chỉ nên chứa chữ cái hoặc chữ số.' }, 400);
     }
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     const pStore = await loadPortalsStore(kv);
     const ws = getWorkspacePortals(pStore, wsKey);
     if (PORTALS_DATA.some((p) => p.id === id) || ws.customPortals.some((p) => p.id === id)) {
@@ -560,7 +578,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
     const id = decodeURIComponent(path.slice('/api/portals/'.length)).toLowerCase();
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     const pStore = await loadPortalsStore(kv);
     const ws = getWorkspacePortals(pStore, wsKey);
     const idx = ws.customPortals.findIndex((p) => p.id === id);
@@ -578,7 +597,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     const pStore = await loadPortalsStore(kv);
     const ws = getWorkspacePortals(pStore, wsKey);
     ws.overrides = {};
@@ -594,7 +614,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     const id = decodeURIComponent(
       path.slice('/api/portals/'.length, path.length - '/reset'.length)
     );
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     const pStore = await loadPortalsStore(kv);
     const ws = getWorkspacePortals(pStore, wsKey);
     const base =
@@ -616,7 +637,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
     const id = decodeURIComponent(path.slice('/api/portals/'.length));
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     const pStore = await loadPortalsStore(kv);
     const ws = getWorkspacePortals(pStore, wsKey);
     const base =
@@ -691,7 +713,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     if (method === 'GET') {
       const siteConfig = await loadSiteConfig(kv);
       const ws = getWorkspaceSite(siteConfig, wsKey);
@@ -735,7 +758,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     if (method === 'GET') {
       const siteConfig = await loadSiteConfig(kv);
       const ws = getWorkspaceSite(siteConfig, wsKey);
@@ -784,7 +808,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (session.scope === 'transfer' && session.role !== 'owner') {
       return json({ error: 'Token này chỉ được phép truy cập trang Chuyển điểm V79.' }, 403);
     }
-    const wsKey = getWorkspaceKey(session);
+    const wsKey = resolveWorkspaceKey(request, session, store);
+    if (!wsKey) return json({ error: 'Không tìm thấy token cần cấu hình riêng.' }, 404);
     if (method === 'GET') {
       const siteConfig = await loadSiteConfig(kv);
       const ws = getWorkspaceSite(siteConfig, wsKey);

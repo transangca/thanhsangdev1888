@@ -15,6 +15,8 @@ interface PromoBannerCardProps {
   sessionToken: string | null;
   isOwner: boolean;
   canEdit?: boolean;
+  workspaceTokenId?: string | null;
+  workspaceLabel?: string;
   onChange: (next: PromoBannerConfig | null) => void;
   onUnauthorized: () => void;
   onNotify: (message: string) => void;
@@ -81,6 +83,8 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
   sessionToken,
   isOwner,
   canEdit,
+  workspaceTokenId,
+  workspaceLabel,
   onChange,
   onUnauthorized,
   onNotify,
@@ -103,10 +107,16 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
     setEnabled(config ? config.enabled : true);
   }, [config]);
 
+  useEffect(() => {
+    setError(null);
+    setConfirmDelete(false);
+  }, [workspaceTokenId]);
+
   const buildHeaders = (json = false): Record<string, string> => {
     const headers: Record<string, string> = {};
     if (json) headers['Content-Type'] = 'application/json';
     if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    if (workspaceTokenId) headers['X-Workspace-Token'] = workspaceTokenId;
     return headers;
   };
 
@@ -270,9 +280,11 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
               Banner quảng cáo trên đầu trang
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              {isOwner
-                ? 'Tải ảnh banner và link domain riêng cho phiên quản trị. Mỗi token chia sẻ có banner và domain hoàn toàn khác nhau.'
-                : 'Banner và domain này chỉ áp dụng riêng cho token của bạn — không trùng hay ảnh hưởng tới Admin hoặc token khác.'}
+              {workspaceTokenId
+                ? `Đang chỉnh banner riêng cho token "${workspaceLabel || workspaceTokenId}" — không đồng bộ sang Admin hoặc token khác.`
+                : isOwner
+                  ? 'Tải ảnh banner và link domain riêng cho phiên quản trị. Mỗi token chia sẻ có banner và domain hoàn toàn khác nhau.'
+                  : 'Banner và domain này chỉ áp dụng riêng cho token của bạn — không trùng hay ảnh hưởng tới Admin hoặc token khác.'}
             </p>
           </div>
         </div>

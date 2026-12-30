@@ -5,6 +5,7 @@ import {
   Trash2,
   Save,
   RotateCcw,
+  Copy,
 } from 'lucide-react';
 import {
   AccountCheckConfig,
@@ -14,11 +15,14 @@ import {
   DEFAULT_ACCOUNT_CHECK_CONFIG,
   formatVietnameseDateTime,
 } from '../data/portals';
+import { parseAccountList } from './AccountCheck';
 
 interface AccountCheckManagerCardProps {
   config: AccountCheckConfig | null;
   sessionToken: string | null;
   isGuestWorkspace: boolean;
+  workspaceTokenId?: string | null;
+  workspaceLabel?: string;
   onChange: (next: AccountCheckConfig | null) => void;
   onUnauthorized: () => void;
   onNotify: (message: string) => void;
@@ -45,6 +49,8 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
   config,
   sessionToken,
   isGuestWorkspace,
+  workspaceTokenId,
+  workspaceLabel,
   onChange,
   onUnauthorized,
   onNotify,
@@ -84,10 +90,16 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
     setRules(next.rules);
   }, [config]);
 
+  useEffect(() => {
+    setError(null);
+    setConfirmReset(false);
+  }, [workspaceTokenId]);
+
   const buildHeaders = (json = false): Record<string, string> => {
     const headers: Record<string, string> = {};
     if (json) headers['Content-Type'] = 'application/json';
     if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    if (workspaceTokenId) headers['X-Workspace-Token'] = workspaceTokenId;
     return headers;
   };
 
@@ -115,6 +127,21 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
     setRules((prev) => prev.filter((r) => r.id !== id));
   };
 
+  const duplicateRule = (rule: AccountCheckRule) => {
+    setRules((prev) => {
+      const idx = prev.findIndex((r) => r.id === rule.id);
+      const copy: AccountCheckRule = {
+        ...rule,
+        id: makeRuleId(),
+        account: '',
+      };
+      if (idx === -1) return [copy, ...prev];
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const minSecNum = Number(delayMinSec.replace(',', '.'));
@@ -129,12 +156,12 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
     const cleanedRules = rules
       .map((r) => ({
         ...r,
-        account: r.account.trim(),
+        account: r.account.trim().slice(0, 4000),
         statusTitle: r.statusTitle.trim(),
         message: r.message.trim(),
         extraNote: (r.extraNote || '').trim(),
       }))
-      .filter((r) => r.account.length > 0 && r.message.length > 0);
+      .filter((r) => parseAccountList(r.account).length > 0 && r.message.length > 0);
 
     setSaving(true);
     setError(null);
@@ -214,9 +241,11 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
               Cấu hình tab Check tài khoản
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              {isGuestWorkspace
-                ? 'Tùy chỉnh giao diện, thời gian quét và nội dung thông báo riêng cho token của bạn — không ảnh hưởng tới tài khoản khác.'
-                : 'Tùy chỉnh kiểu kiểm tra, thời gian chờ và kịch bản thông báo riêng cho từng tài khoản khi nhập kiểm tra.'}
+              {workspaceTokenId
+                ? `Đang chỉnh kịch bản Check tài khoản riêng cho token "${workspaceLabel || workspaceTokenId}" — không đồng bộ sang Admin hoặc token khác.`
+                : isGuestWorkspace
+                  ? 'Tùy chỉnh giao diện, thời gian quét và nội dung thông báo riêng cho token của bạn — không ảnh hưởng tới tài khoản khác.'
+                  : 'Tùy chỉnh kiểu kiểm tra, thời gian chờ và kịch bản thông báo riêng cho từng tài khoản khi nhập kiểm tra.'}
             </p>
           </div>
         </div>
@@ -367,10 +396,10 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
-                Kịch bản thông báo theo từng tài khoản ({rules.length})
+                Kịch bản thông báo theo danh sách tài khoản ({rules.length} quy tắc)
               </h3>
               <p className="text-[11.5px] text-[var(--text-muted)]">
-                Khi người dùng nhập khớp tên hoặc từ khóa, hệ thống sẽ hiện đúng thông báo bạn đặt.
+                Mỗi quy tắc hỗ trợ nhập nhiều tài khoản (mỗi dòng một tên, hoặc ngăn cách bằng dấu phẩy / chấm phẩy).
               </p>
             </div>
             <button
@@ -385,11 +414,13 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
 
           {rules.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--border-hairline)] px-4 py-6 text-center text-[12.5px] text-[var(--text-muted)]">
-              Chưa có quy tắc riêng nào. Bấm "Thêm quy tắc" để cấu hình thông báo cụ thể cho từng tên tài khoản.
+              Chưa có quy tắc nào. Bấm "Thêm quy tắc" để dán nhiều tài khoản áp dụng cùng một thông báo.
             </div>
           ) : (
             <div className="space-y-3">
-              {rules.map((rule) => (
+              {rules.map((rule) => {
+                const accountCount = parseAccountList(rule.account).length;
+                return (
                 <div
                   key={rule.id}
                   className={`rounded-xl border border-[var(--border-hairline)] p-4 space-y-3 ${
@@ -399,42 +430,63 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[var(--text-secondary)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={rule.enabled}
-                        onChange={(e) => updateRule(rule.id, { enabled: e.target.checked })}
-                        className="w-4 h-4 accent-[var(--accent-gold)]"
-                      />
-                      <span>{rule.enabled ? 'Đang bật' : 'Tạm tắt'}</span>
-                    </label>
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[var(--text-secondary)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={rule.enabled}
+                          onChange={(e) => updateRule(rule.id, { enabled: e.target.checked })}
+                          className="w-4 h-4 accent-[var(--accent-gold)]"
+                        />
+                        <span>{rule.enabled ? 'Đang bật' : 'Tạm tắt'}</span>
+                      </label>
+                      <span className="font-mono-num text-[11.5px] text-[var(--text-muted)]">
+                        {accountCount} tài khoản
+                      </span>
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => removeRule(rule.id)}
-                      className="inline-flex items-center gap-1 text-[12px] text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Xóa</span>
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => duplicateRule(rule)}
+                        className="inline-flex items-center gap-1 text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Nhân bản</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeRule(rule.id)}
+                        className="inline-flex items-center gap-1 text-[12px] text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                    <label className="sm:col-span-5 block space-y-1">
+                  <label className="block space-y-1">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                        Tên tài khoản / từ khóa *
+                        Danh sách tài khoản / từ khóa *
                       </span>
-                      <input
-                        type="text"
-                        maxLength={80}
-                        value={rule.account}
-                        onChange={(e) => updateRule(rule.id, { account: e.target.value })}
-                        placeholder="Ví dụ: vip888"
-                        className="w-full h-9 px-3 rounded-lg text-[13px] font-mono-num bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-gold)]"
-                      />
-                    </label>
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        Xuống dòng, dấu phẩy (,) hoặc (;)
+                      </span>
+                    </div>
+                    <textarea
+                      rows={3}
+                      maxLength={4000}
+                      value={rule.account}
+                      onChange={(e) => updateRule(rule.id, { account: e.target.value })}
+                      spellCheck={false}
+                      placeholder={'Ví dụ:\nvip888\nkhach01, khach02\nHiep110303; user999'}
+                      className="w-full px-3 py-2 rounded-lg text-[13px] font-mono-num bg-[var(--surface-panel)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:font-sans focus:outline-none focus:border-[var(--accent-gold)] resize-y leading-relaxed"
+                    />
+                  </label>
 
-                    <label className="sm:col-span-3 block space-y-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block space-y-1">
                       <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Kiểu check
                       </span>
@@ -453,7 +505,7 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
                       </select>
                     </label>
 
-                    <label className="sm:col-span-4 block space-y-1">
+                    <label className="block space-y-1">
                       <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Màu thông báo
                       </span>
@@ -515,7 +567,8 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
                     />
                   </label>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

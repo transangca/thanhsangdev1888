@@ -474,10 +474,10 @@ export function normalizeAccountCheckConfig(raw: unknown): AccountCheckConfig | 
 
   const rawRules = Array.isArray(obj.rules) ? obj.rules : [];
   const rules: AccountCheckRule[] = [];
-  for (const item of rawRules.slice(0, 60)) {
+  for (const item of rawRules.slice(0, 120)) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
-    const account = typeof r.account === 'string' ? r.account.trim().slice(0, 64) : '';
+    const account = typeof r.account === 'string' ? r.account.trim().slice(0, 4000) : '';
     const statusTitle = typeof r.statusTitle === 'string' ? r.statusTitle.trim().slice(0, 100) : '';
     const message = typeof r.message === 'string' ? r.message.trim().slice(0, 400) : '';
     if (!account || !statusTitle) continue;

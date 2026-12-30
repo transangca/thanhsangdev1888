@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   OctagonAlert,
   CheckCircle2,
@@ -25,6 +25,8 @@ interface PortalStatusManagerProps {
   sessionToken: string | null;
   isOwner: boolean;
   canEdit?: boolean;
+  workspaceTokenId?: string | null;
+  workspaceLabel?: string;
   onPortalsChange: (nextPortals: PortalRecord[]) => void;
   onRefresh: () => void;
   onUnauthorized: () => void;
@@ -38,6 +40,8 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
   sessionToken,
   isOwner,
   canEdit,
+  workspaceTokenId,
+  workspaceLabel,
   onPortalsChange,
   onRefresh,
   onUnauthorized,
@@ -95,10 +99,19 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
       });
   }, [portals, search, filter]);
 
+  useEffect(() => {
+    setEditingId(null);
+    setShowAddForm(false);
+    setConfirmResetAll(false);
+    setConfirmDeleteId(null);
+    setError(null);
+  }, [workspaceTokenId]);
+
   const buildHeaders = (json = false): Record<string, string> => {
     const headers: Record<string, string> = {};
     if (json) headers['Content-Type'] = 'application/json';
     if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    if (workspaceTokenId) headers['X-Workspace-Token'] = workspaceTokenId;
     return headers;
   };
 
@@ -362,9 +375,11 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
               Chỉnh sửa &amp; thêm cổng riêng
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              {isOwner
-                ? 'Thay đổi và cổng bạn thêm chỉ áp dụng cho phiên quản trị của bạn. Mỗi token chia sẻ có danh sách cổng riêng biệt.'
-                : 'Toàn bộ cổng bạn thêm, sửa hoặc đánh dấu Không OK đều lưu riêng cho token này — không ảnh hưởng tới Admin hoặc token khác.'}
+              {workspaceTokenId
+                ? `Đang chỉnh danh sách cổng riêng cho token "${workspaceLabel || workspaceTokenId}" — không đồng bộ sang Admin hoặc token khác.`
+                : isOwner
+                  ? 'Thay đổi và cổng bạn thêm chỉ áp dụng cho phiên quản trị của bạn. Mỗi token chia sẻ có danh sách cổng riêng biệt.'
+                  : 'Toàn bộ cổng bạn thêm, sửa hoặc đánh dấu Không OK đều lưu riêng cho token này — không ảnh hưởng tới Admin hoặc token khác.'}
             </p>
           </div>
         </div>

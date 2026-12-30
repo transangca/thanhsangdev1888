@@ -8,7 +8,7 @@ import {
   ArrowLeft,
   Trash2,
 } from 'lucide-react';
-import { BrandLogo } from './BrandLogo';
+import { BrandLogo, useLogoHidden } from './BrandLogo';
 
 interface ReceiptData {
   code: string;
@@ -80,6 +80,7 @@ export const TransferPoints: React.FC<TransferPointsProps> = ({
   canReturnToSystem = true,
   onToggleStandalone,
 }) => {
+  const logoHidden = useLogoHidden();
   const [mode, setMode] = useState<'form' | 'busy' | 'receipt'>('form');
   const [source, setSource] = useState('V79');
   const [dest, setDest] = useState('khachhang');
@@ -341,11 +342,13 @@ export const TransferPoints: React.FC<TransferPointsProps> = ({
         )}
 
         {/* Biểu trưng V79 */}
-        <header className="relative z-[1] flex flex-col items-center mb-4 text-center">
-          <div className="inline-flex items-center bg-white rounded-[16px] px-4 py-2 shadow-[0_12px_26px_rgba(3,4,94,0.22)] leading-none">
-            <BrandLogo className="h-7 sm:h-9 w-auto" />
-          </div>
-        </header>
+        {!logoHidden && (
+          <header className="relative z-[1] flex flex-col items-center mb-4 text-center">
+            <div className="inline-flex items-center bg-white rounded-[16px] px-4 py-2 shadow-[0_12px_26px_rgba(3,4,94,0.22)] leading-none">
+              <BrandLogo className="h-7 sm:h-9 w-auto" />
+            </div>
+          </header>
+        )}
 
         {/* Thẻ chính V79 */}
         <article className="relative z-[1] w-full max-w-[400px] px-[18px] pt-[18px] pb-[16px] rounded-[30px] v79-card-border text-[#073b5a] shadow-[0_24px_50px_rgba(3,4,94,0.32),inset_0_1px_0_rgba(255,255,255,0.85)]">

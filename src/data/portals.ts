@@ -105,6 +105,7 @@ export interface AppSettings {
   liveGridOpacity: number;
   liveDesaturate: number;
   liveDim: number;
+  hideLogo?: boolean;
 }
 
 export type SortField = 'name' | 'rating' | 'score' | 'rate' | 'country';
@@ -134,6 +135,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveGridOpacity: 32,
   liveDesaturate: 0,
   liveDim: 0,
+  hideLogo: false,
 };
 
 export function parseNumericValue(raw: string): number {

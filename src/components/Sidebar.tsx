@@ -10,6 +10,8 @@ import {
   PanelLeftOpen,
   Clapperboard,
   UserCheck,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
@@ -26,7 +28,9 @@ export type NavSection =
 interface SidebarProps {
   activeSection: NavSection;
   collapsed: boolean;
+  hideLogo: boolean;
   onToggleCollapse: () => void;
+  onToggleHideLogo: () => void;
   onSelect: (section: NavSection) => void;
   totalCount: number;
   historyCount: number;
@@ -55,7 +59,9 @@ const NAV_ITEMS: NavItemConfig[] = [
 export const Sidebar: React.FC<SidebarProps> = ({
   activeSection,
   collapsed,
+  hideLogo,
   onToggleCollapse,
+  onToggleHideLogo,
   onSelect,
   totalCount,
   historyCount,
@@ -112,38 +118,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <div
           className={`flex items-center ${
-            collapsed ? 'flex-col gap-3' : 'justify-between gap-2'
+            collapsed ? 'flex-col gap-2' : 'justify-between gap-1.5'
           }`}
         >
           <button
             type="button"
             onClick={() => onSelect('overview')}
             title="Tra Cứu Cổng"
-            className={`flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] rounded-lg py-1 ${
-              collapsed ? 'justify-center px-1' : 'px-2 min-w-0'
+            className={`flex items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] rounded-lg py-1 ${
+              collapsed ? 'justify-center px-1' : 'px-1 min-w-0'
             }`}
           >
-            <BrandLogo className={collapsed ? 'h-5 w-auto' : 'h-6 w-auto'} />
+            {!hideLogo && (
+              <BrandLogo className={collapsed ? 'h-5 w-auto' : 'h-5 w-auto shrink-0'} />
+            )}
             {!collapsed && (
-              <span className="font-display text-[16px] font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap truncate">
+              <span className="font-display text-[14.5px] font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
                 Tra Cứu <span className="text-[var(--accent-gold)]">Cổng</span>
               </span>
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-            aria-label={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-transparent hover:border-[var(--border-hairline)] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="w-4 h-4" />
-            ) : (
-              <PanelLeftClose className="w-4 h-4" />
-            )}
-          </button>
+          <div className={`flex items-center shrink-0 ${collapsed ? 'flex-col gap-1' : 'gap-0.5'}`}>
+            <button
+              type="button"
+              onClick={onToggleHideLogo}
+              title={hideLogo ? 'Hiện logo' : 'Ẩn logo'}
+              aria-label={hideLogo ? 'Hiện logo' : 'Ẩn logo'}
+              aria-pressed={hideLogo}
+              className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
+                hideLogo
+                  ? 'text-[var(--accent-gold)] bg-[var(--surface-subtle)] border-[var(--accent-gold)]/40'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border-transparent hover:border-[var(--border-hairline)]'
+              }`}
+            >
+              {hideLogo ? (
+                <EyeOff className="w-3.5 h-3.5" />
+              ) : (
+                <Eye className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+              aria-label={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+              className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] border border-transparent hover:border-[var(--border-hairline)] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="w-3.5 h-3.5" />
+              ) : (
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
         <nav aria-label="Điều hướng chính" className="mt-8 flex-1 space-y-6">

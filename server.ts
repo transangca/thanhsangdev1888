@@ -175,6 +175,22 @@ function getWorkspaceKey(session?: SessionRecord): string {
   return `token:${session.shareTokenId}`;
 }
 
+function resolveWorkspaceKey(req: AuthedRequest, res: express.Response): string | null {
+  const session = req.session;
+  if (!session || session.role !== 'owner') {
+    return getWorkspaceKey(session);
+  }
+  const requested = req.header('x-workspace-token')?.trim() || '';
+  if (!requested || requested === 'owner') {
+    return 'owner';
+  }
+  if (!shareTokens.has(requested)) {
+    res.status(404).json({ error: 'Không tìm thấy token cần cấu hình riêng.' });
+    return null;
+  }
+  return `token:${requested}`;
+}
+
 function ensureWorkspacePortals(workspaceKey: string) {
   let ws = portalsByWorkspace.get(workspaceKey);
   if (!ws) {
@@ -308,10 +324,10 @@ function normalizeAccountCheckConfig(raw: unknown): AccountCheckConfig | null {
 
   const rawRules = Array.isArray(obj.rules) ? obj.rules : [];
   const rules: AccountCheckRule[] = [];
-  for (const item of rawRules.slice(0, 60)) {
+  for (const item of rawRules.slice(0, 120)) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
-    const account = typeof r.account === 'string' ? r.account.trim().slice(0, 64) : '';
+    const account = typeof r.account === 'string' ? r.account.trim().slice(0, 4000) : '';
     const statusTitle = typeof r.statusTitle === 'string' ? r.statusTitle.trim().slice(0, 100) : '';
     const message = typeof r.message === 'string' ? r.message.trim().slice(0, 400) : '';
     if (!account || !statusTitle) continue;
@@ -1070,9 +1086,12 @@ async function startServer(): Promise<void> {
     express.json({ limit: '16kb' })(req, res, next);
   });
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
     next();
   });
 
@@ -1350,7 +1369,8 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const wsKey = getWorkspaceKey(req.session);
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
     res.json({ portals: getMergedPortals(wsKey) });
   });
 
@@ -1362,7 +1382,8 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const wsKey = getWorkspaceKey(req.session);
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
     const ws = ensureWorkspacePortals(wsKey);
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
@@ -1440,7 +1461,8 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const wsKey = getWorkspaceKey(req.session);
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
     const ws = ensureWorkspacePortals(wsKey);
     const id = String(req.params.id || '').trim().toLowerCase();
     if (!ws.customPortals.has(id)) {
@@ -1461,7 +1483,8 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const wsKey = getWorkspaceKey(req.session);
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
     const ws = ensureWorkspacePortals(wsKey);
 
     const id = String(req.params.id || '').trim();
@@ -1558,7 +1581,8 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const wsKey = getWorkspaceKey(req.session);
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
     const ws = ensureWorkspacePortals(wsKey);
 
     const id = String(req.params.id || '').trim();
@@ -1585,7 +1609,8 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const wsKey = getWorkspaceKey(req.session);
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
     const ws = ensureWorkspacePortals(wsKey);
     ws.overrides.clear();
     savePortalsStore();
@@ -1600,7 +1625,9 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
+    const ws = ensureWorkspaceSite(wsKey);
     res.json({ officialDomain: ws.officialDomain });
   });
 
@@ -1623,7 +1650,9 @@ async function startServer(): Promise<void> {
     const rawLabel = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
     const rawNote = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
 
-    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
+    const ws = ensureWorkspaceSite(wsKey);
     ws.officialDomain = {
       domain: normalized.domain,
       url: normalized.url,
@@ -1642,7 +1671,9 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
+    const ws = ensureWorkspaceSite(wsKey);
     ws.officialDomain = null;
     saveSiteConfig();
     res.json({ officialDomain: null });
@@ -1656,7 +1687,9 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
+    const ws = ensureWorkspaceSite(wsKey);
     res.json({ promoBanner: ws.promoBanner });
   });
 
@@ -1692,7 +1725,9 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+      const wsKey = resolveWorkspaceKey(req, res);
+      if (!wsKey) return;
+      const ws = ensureWorkspaceSite(wsKey);
       ws.promoBanner = {
         enabled,
         imageUrl: safeImage,
@@ -1713,7 +1748,9 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
+    const ws = ensureWorkspaceSite(wsKey);
     ws.promoBanner = null;
     saveSiteConfig();
     res.json({ promoBanner: null });
@@ -1727,14 +1764,16 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
+    const ws = ensureWorkspaceSite(wsKey);
     res.json({ accountCheck: ws.accountCheck });
   });
 
   app.put(
     '/api/config/account-check',
     requireAuth,
-    express.json({ limit: '64kb' }),
+    express.json({ limit: '256kb' }),
     (req: AuthedRequest, res) => {
       if (req.session?.scope === 'transfer' && req.session.role !== 'owner') {
         res.status(403).json({
@@ -1748,7 +1787,9 @@ async function startServer(): Promise<void> {
         return;
       }
       normalized.updatedAt = Date.now();
-      const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+      const wsKey = resolveWorkspaceKey(req, res);
+      if (!wsKey) return;
+      const ws = ensureWorkspaceSite(wsKey);
       ws.accountCheck = normalized;
       saveSiteConfig();
       res.json({ accountCheck: ws.accountCheck });
@@ -1762,7 +1803,9 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    const ws = ensureWorkspaceSite(getWorkspaceKey(req.session));
+    const wsKey = resolveWorkspaceKey(req, res);
+    if (!wsKey) return;
+    const ws = ensureWorkspaceSite(wsKey);
     ws.accountCheck = null;
     saveSiteConfig();
     res.json({ accountCheck: null });

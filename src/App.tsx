@@ -27,6 +27,8 @@ import {
   Eye,
   BookOpenCheck,
   ArrowRight,
+  RefreshCw,
+  Layers,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
@@ -59,7 +61,7 @@ import { AnalyticsCharts } from './components/AnalyticsCharts';
 import { ResultModal } from './components/ResultModal';
 import { CountryFlag } from './components/CountryFlag';
 import { TokenGate, AuthMode, UserRole, TokenScope } from './components/TokenGate';
-import { ShareTokenManager } from './components/ShareTokenManager';
+import { ShareTokenManager, ShareTokenItem } from './components/ShareTokenManager';
 import { PortalStatusManager } from './components/PortalStatusManager';
 import { OfficialDomainCard } from './components/OfficialDomainCard';
 import { LinkGuardCard } from './components/LinkGuardCard';
@@ -68,7 +70,7 @@ import { ScamAwarenessDemo } from './components/ScamAwarenessDemo';
 import { CleanPresentationMode } from './components/CleanPresentationMode';
 import { NodeNetworkBackdrop } from './components/NodeNetworkBackdrop';
 import { PromoBannerCard } from './components/PromoBannerCard';
-import { BrandLogo } from './components/BrandLogo';
+import { BrandLogo, LogoVisibilityProvider } from './components/BrandLogo';
 import {
   AccountCheck,
   AccountCheckResult,
@@ -149,6 +151,23 @@ export default function App() {
   const [accountCheckHistory, setAccountCheckHistory] = useState<AccountCheckResult[]>([]);
   const [linkGuard, setLinkGuard] = useState<LinkGuardConfig | null>(null);
   const [portalsLoading, setPortalsLoading] = useState(false);
+  const [ownerTokens, setOwnerTokens] = useState<ShareTokenItem[]>([]);
+  const [ownerTokensLoading, setOwnerTokensLoading] = useState(false);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>('owner');
+
+  const activeWorkspaceTokenId =
+    userRole === 'owner' && selectedWorkspaceId !== 'owner' ? selectedWorkspaceId : null;
+  const activeWorkspaceTokenRef = useRef<string | null>(activeWorkspaceTokenId);
+  activeWorkspaceTokenRef.current = activeWorkspaceTokenId;
+
+  const selectedWorkspaceToken = useMemo(
+    () => ownerTokens.find((t) => t.id === selectedWorkspaceId) ?? null,
+    [ownerTokens, selectedWorkspaceId]
+  );
+  const editableShareTokens = useMemo(
+    () => ownerTokens.filter((t) => t.scope === 'all'),
+    [ownerTokens]
+  );
 
   const [isStandaloneTransfer, setIsStandaloneTransfer] = useState<boolean>(
     () =>
@@ -267,54 +286,112 @@ export default function App() {
     };
   }, []);
 
-  // Tải danh sách cổng và cấu hình domain cổng tổng duy nhất từ máy chủ
-  const fetchOfficialDomain = useCallback(async (token: string | null) => {
+  // Xóa tạm dữ liệu không gian cũ trước khi nạp không gian khác để không bao giờ trộn lẫn banner/cấu hình
+  const clearWorkspaceData = useCallback(() => {
+    setPortals([]);
+    setOfficialDomain(null);
+    setPromoBanner(null);
+    setAccountCheck(null);
+    setLastAccountResult(null);
+    setAccountCheckHistory([]);
+    setSelectedPortal(null);
+    setRevealedPortalIds([]);
+  }, []);
+
+  // Tải danh sách token để Chủ sở hữu chọn và chỉnh cấu hình riêng cho từng token
+  const fetchOwnerTokens = useCallback(async (token: string | null) => {
+    setOwnerTokensLoading(true);
     try {
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch('/api/config/official-domain', {
+      const res = await fetch('/api/owner/tokens', {
         credentials: 'include',
+        cache: 'no-store',
         headers,
       });
       if (!res.ok) return;
-      const data = (await res.json()) as { officialDomain?: OfficialDomainConfig | null };
-      setOfficialDomain(data.officialDomain ?? null);
+      const data = (await res.json()) as { tokens?: ShareTokenItem[] };
+      if (Array.isArray(data.tokens)) {
+        setOwnerTokens(data.tokens);
+        setSelectedWorkspaceId((curr) =>
+          curr === 'owner' || data.tokens!.some((t) => t.id === curr && t.scope === 'all')
+            ? curr
+            : 'owner'
+        );
+      }
     } catch {
-      // Giữ trạng thái hiện có nếu mất kết nối tạm thời
+      // Bỏ qua lỗi mạng tạm thời
+    } finally {
+      setOwnerTokensLoading(false);
     }
   }, []);
 
-  const fetchPromoBanner = useCallback(async (token: string | null) => {
-    try {
-      const headers: Record<string, string> = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch('/api/config/promo-banner', {
-        credentials: 'include',
-        headers,
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { promoBanner?: PromoBannerConfig | null };
-      setPromoBanner(data.promoBanner ?? null);
-    } catch {
-      // Giữ trạng thái hiện có nếu mất kết nối tạm thời
-    }
-  }, []);
+  // Tải danh sách cổng và cấu hình riêng của đúng không gian (owner hoặc từng token) từ máy chủ
+  const fetchOfficialDomain = useCallback(
+    async (token: string | null, wsTokenId: string | null = null) => {
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (wsTokenId) headers['X-Workspace-Token'] = wsTokenId;
+        const res = await fetch('/api/config/official-domain', {
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+        });
+        if (!res.ok || activeWorkspaceTokenRef.current !== wsTokenId) return;
+        const data = (await res.json()) as { officialDomain?: OfficialDomainConfig | null };
+        if (activeWorkspaceTokenRef.current !== wsTokenId) return;
+        setOfficialDomain(data.officialDomain ?? null);
+      } catch {
+        // Giữ trạng thái hiện có nếu mất kết nối tạm thời
+      }
+    },
+    []
+  );
 
-  const fetchAccountCheck = useCallback(async (token: string | null) => {
-    try {
-      const headers: Record<string, string> = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch('/api/config/account-check', {
-        credentials: 'include',
-        headers,
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { accountCheck?: AccountCheckConfig | null };
-      setAccountCheck(data.accountCheck ?? null);
-    } catch {
-      // Giữ trạng thái hiện có nếu mất kết nối tạm thời
-    }
-  }, []);
+  const fetchPromoBanner = useCallback(
+    async (token: string | null, wsTokenId: string | null = null) => {
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (wsTokenId) headers['X-Workspace-Token'] = wsTokenId;
+        const res = await fetch('/api/config/promo-banner', {
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+        });
+        if (!res.ok || activeWorkspaceTokenRef.current !== wsTokenId) return;
+        const data = (await res.json()) as { promoBanner?: PromoBannerConfig | null };
+        if (activeWorkspaceTokenRef.current !== wsTokenId) return;
+        setPromoBanner(data.promoBanner ?? null);
+      } catch {
+        // Giữ trạng thái hiện có nếu mất kết nối tạm thời
+      }
+    },
+    []
+  );
+
+  const fetchAccountCheck = useCallback(
+    async (token: string | null, wsTokenId: string | null = null) => {
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (wsTokenId) headers['X-Workspace-Token'] = wsTokenId;
+        const res = await fetch('/api/config/account-check', {
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+        });
+        if (!res.ok || activeWorkspaceTokenRef.current !== wsTokenId) return;
+        const data = (await res.json()) as { accountCheck?: AccountCheckConfig | null };
+        if (activeWorkspaceTokenRef.current !== wsTokenId) return;
+        setAccountCheck(data.accountCheck ?? null);
+      } catch {
+        // Giữ trạng thái hiện có nếu mất kết nối tạm thời
+      }
+    },
+    []
+  );
 
   const fetchLinkGuard = useCallback(async (token: string | null) => {
     try {
@@ -322,6 +399,7 @@ export default function App() {
       if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch('/api/owner/link-guard', {
         credentials: 'include',
+        cache: 'no-store',
         headers,
       });
       if (!res.ok) return;
@@ -332,67 +410,87 @@ export default function App() {
     }
   }, []);
 
-  const fetchProtectedPortals = useCallback(async (token: string | null, silent = false) => {
-    if (!silent) setPortalsLoading(true);
-    try {
-      const headers: Record<string, string> = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch('/api/portals', {
-        credentials: 'include',
-        headers,
-      });
-      if (res.status === 403) {
-        setPortals([]);
-        return;
+  const fetchProtectedPortals = useCallback(
+    async (token: string | null, silent = false, wsTokenId: string | null = null) => {
+      if (!silent) setPortalsLoading(true);
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (wsTokenId) headers['X-Workspace-Token'] = wsTokenId;
+        const res = await fetch('/api/portals', {
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+        });
+        if (activeWorkspaceTokenRef.current !== wsTokenId) return;
+        if (res.status === 404 && wsTokenId) {
+          setSelectedWorkspaceId('owner');
+          return;
+        }
+        if (res.status === 403) {
+          setPortals([]);
+          return;
+        }
+        if (res.status === 401) {
+          setIsAuthenticated(false);
+          setSessionToken(null);
+          setSessionScope('all');
+          setOwnerTokens([]);
+          setSelectedWorkspaceId('owner');
+          clearWorkspaceData();
+          setGateNotice('Mã token của bạn đã bị chủ sở hữu thu hồi hoặc đã hết hạn.');
+          return;
+        }
+        const data = (await res.json()) as { portals?: PortalRecord[] };
+        if (activeWorkspaceTokenRef.current !== wsTokenId) return;
+        if (Array.isArray(data.portals)) {
+          setPortals(data.portals);
+          setSelectedPortal((curr) =>
+            curr ? data.portals!.find((p) => p.id === curr.id) ?? curr : null
+          );
+        }
+      } catch {
+        // Giữ danh sách hiện có nếu mất kết nối tạm thời
+      } finally {
+        if (!silent) setPortalsLoading(false);
       }
-      if (res.status === 401) {
-        setIsAuthenticated(false);
-        setSessionToken(null);
-        setSessionScope('all');
-        setPortals([]);
-        setOfficialDomain(null);
-        setPromoBanner(null);
-        setAccountCheck(null);
-        setLastAccountResult(null);
-        setAccountCheckHistory([]);
-        setSelectedPortal(null);
-        setGateNotice('Mã token của bạn đã bị chủ sở hữu thu hồi hoặc đã hết hạn.');
-        return;
-      }
-      const data = (await res.json()) as { portals?: PortalRecord[] };
-      if (Array.isArray(data.portals)) {
-        setPortals(data.portals);
-        setSelectedPortal((curr) =>
-          curr ? data.portals!.find((p) => p.id === curr.id) ?? curr : null
-        );
-      }
-    } catch {
-      // Giữ danh sách hiện có nếu mất kết nối tạm thời
-    } finally {
-      if (!silent) setPortalsLoading(false);
-    }
-  }, []);
+    },
+    [clearWorkspaceData]
+  );
 
   useEffect(() => {
     if (isAuthenticated && (userRole === 'owner' || sessionScope === 'all')) {
-      void fetchProtectedPortals(sessionToken);
-      void fetchOfficialDomain(sessionToken);
-      void fetchPromoBanner(sessionToken);
-      void fetchAccountCheck(sessionToken);
+      void fetchProtectedPortals(sessionToken, false, activeWorkspaceTokenId);
+      void fetchOfficialDomain(sessionToken, activeWorkspaceTokenId);
+      void fetchPromoBanner(sessionToken, activeWorkspaceTokenId);
+      void fetchAccountCheck(sessionToken, activeWorkspaceTokenId);
       if (userRole === 'owner') {
         void fetchLinkGuard(sessionToken);
+        void fetchOwnerTokens(sessionToken);
       }
     }
-  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner, fetchAccountCheck, fetchLinkGuard]);
+  }, [
+    isAuthenticated,
+    userRole,
+    sessionScope,
+    sessionToken,
+    activeWorkspaceTokenId,
+    fetchProtectedPortals,
+    fetchOfficialDomain,
+    fetchPromoBanner,
+    fetchAccountCheck,
+    fetchLinkGuard,
+    fetchOwnerTokens,
+  ]);
 
-  // Tự động đồng bộ dữ liệu riêng của phiên token/owner hiện tại
+  // Tự động đồng bộ dữ liệu riêng của phiên token/owner đang chọn
   useEffect(() => {
     if (!isAuthenticated || (userRole !== 'owner' && sessionScope !== 'all')) return;
     const syncAll = () => {
-      void fetchProtectedPortals(sessionToken, true);
-      void fetchOfficialDomain(sessionToken);
-      void fetchPromoBanner(sessionToken);
-      void fetchAccountCheck(sessionToken);
+      void fetchProtectedPortals(sessionToken, true, activeWorkspaceTokenId);
+      void fetchOfficialDomain(sessionToken, activeWorkspaceTokenId);
+      void fetchPromoBanner(sessionToken, activeWorkspaceTokenId);
+      void fetchAccountCheck(sessionToken, activeWorkspaceTokenId);
     };
     window.addEventListener('focus', syncAll);
     const interval = window.setInterval(syncAll, 15000);
@@ -400,7 +498,17 @@ export default function App() {
       window.removeEventListener('focus', syncAll);
       window.clearInterval(interval);
     };
-  }, [isAuthenticated, userRole, sessionScope, sessionToken, fetchProtectedPortals, fetchOfficialDomain, fetchPromoBanner, fetchAccountCheck]);
+  }, [
+    isAuthenticated,
+    userRole,
+    sessionScope,
+    sessionToken,
+    activeWorkspaceTokenId,
+    fetchProtectedPortals,
+    fetchOfficialDomain,
+    fetchPromoBanner,
+    fetchAccountCheck,
+  ]);
 
   // Kiểm tra lại phiên khách khi quay lại tab để áp dụng thu hồi tức thì
   useEffect(() => {
@@ -418,13 +526,9 @@ export default function App() {
           setIsAuthenticated(false);
           setSessionToken(null);
           setSessionScope('all');
-          setPortals([]);
-          setOfficialDomain(null);
-          setPromoBanner(null);
-          setAccountCheck(null);
-          setLastAccountResult(null);
-          setAccountCheckHistory([]);
-          setSelectedPortal(null);
+          setOwnerTokens([]);
+          setSelectedWorkspaceId('owner');
+          clearWorkspaceData();
           setGateNotice('Mã token chia sẻ của bạn đã bị chủ sở hữu thu hồi hoặc đã hết hạn.');
         }
       } catch {
@@ -438,7 +542,7 @@ export default function App() {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(interval);
     };
-  }, [isAuthenticated, sessionToken, userRole]);
+  }, [isAuthenticated, sessionToken, userRole, clearWorkspaceData]);
 
   // Phím tắt "/" để tập trung nhanh vào ô kiểm tra
   useEffect(() => {
@@ -530,14 +634,10 @@ export default function App() {
     setUserRole('guest');
     setSessionScope('all');
     setTokenLabel(undefined);
-    setPortals([]);
-    setOfficialDomain(null);
-    setPromoBanner(null);
-    setAccountCheck(null);
-    setLastAccountResult(null);
-    setAccountCheckHistory([]);
+    setOwnerTokens([]);
+    setSelectedWorkspaceId('owner');
+    clearWorkspaceData();
     setLinkGuard(null);
-    setSelectedPortal(null);
     setIsStandaloneTransfer(stayOnTransferUrl);
     setActiveSection(stayOnTransferUrl ? 'transfer' : 'overview');
     setRotateStatus(null);
@@ -975,34 +1075,39 @@ export default function App() {
   // Màn hình khóa bảo mật bằng token riêng
   if (!isAuthenticated) {
     return (
-      <MotionConfig reducedMotion="user">
-        <TokenGate
-          mode={authMode}
-          theme={settings.theme}
-          noticeMessage={gateNotice}
-          onToggleTheme={handleToggleTheme}
-          onAuthenticated={(token, nextMode, nextRole, nextScope, nextLabel) => {
-            setAuthMode(nextMode);
-            setUserRole(nextRole);
-            setSessionScope(nextScope);
-            setTokenLabel(nextLabel);
-            setGateNotice(null);
-            setSessionToken(token);
-            setIsAuthenticated(true);
-            if (nextScope === 'transfer' && nextRole !== 'owner') {
-              setIsStandaloneTransfer(true);
-              setActiveSection('transfer');
-            }
-            showToast(
-              nextRole === 'owner'
-                ? 'Đã mở khóa với quyền Chủ sở hữu.'
-                : nextScope === 'transfer'
-                  ? 'Đã mở quyền truy cập Chuyển điểm V79.'
-                  : 'Xác thực token chia sẻ thành công.'
-            );
-          }}
-        />
-      </MotionConfig>
+      <LogoVisibilityProvider hidden={Boolean(settings.hideLogo)}>
+        <MotionConfig reducedMotion="user">
+          <TokenGate
+            mode={authMode}
+            theme={settings.theme}
+            noticeMessage={gateNotice}
+            onToggleTheme={handleToggleTheme}
+            onAuthenticated={(token, nextMode, nextRole, nextScope, nextLabel) => {
+              clearWorkspaceData();
+              setOwnerTokens([]);
+              setSelectedWorkspaceId('owner');
+              setAuthMode(nextMode);
+              setUserRole(nextRole);
+              setSessionScope(nextScope);
+              setTokenLabel(nextLabel);
+              setGateNotice(null);
+              setSessionToken(token);
+              setIsAuthenticated(true);
+              if (nextScope === 'transfer' && nextRole !== 'owner') {
+                setIsStandaloneTransfer(true);
+                setActiveSection('transfer');
+              }
+              showToast(
+                nextRole === 'owner'
+                  ? 'Đã mở khóa với quyền Chủ sở hữu.'
+                  : nextScope === 'transfer'
+                    ? 'Đã mở quyền truy cập Chuyển điểm V79.'
+                    : 'Xác thực token chia sẻ thành công.'
+              );
+            }}
+          />
+        </MotionConfig>
+      </LogoVisibilityProvider>
     );
   }
 
@@ -1083,26 +1188,28 @@ export default function App() {
   const isTransferOnlyGuest = userRole !== 'owner' && sessionScope === 'transfer';
   if (isStandaloneTransfer || isTransferOnlyGuest) {
     return (
-      <MotionConfig reducedMotion="user">
-        <TransferPoints
-          standalone
-          canReturnToSystem={!isTransferOnlyGuest}
-          onToggleStandalone={() => {
-            if (isTransferOnlyGuest) return;
-            setIsStandaloneTransfer(false);
-            setActiveSection('transfer');
-            if (window.location.search.includes('view=chuyen-diem')) {
-              window.history.replaceState(
-                null,
-                '',
-                window.location.pathname + window.location.hash
-              );
-            }
-          }}
-        />
-        {renderLiveShield()}
-        <NotificationStack items={notifications} onDismiss={dismissNotification} />
-      </MotionConfig>
+      <LogoVisibilityProvider hidden={Boolean(settings.hideLogo)}>
+        <MotionConfig reducedMotion="user">
+          <TransferPoints
+            standalone
+            canReturnToSystem={!isTransferOnlyGuest}
+            onToggleStandalone={() => {
+              if (isTransferOnlyGuest) return;
+              setIsStandaloneTransfer(false);
+              setActiveSection('transfer');
+              if (window.location.search.includes('view=chuyen-diem')) {
+                window.history.replaceState(
+                  null,
+                  '',
+                  window.location.pathname + window.location.hash
+                );
+              }
+            }}
+          />
+          {renderLiveShield()}
+          <NotificationStack items={notifications} onDismiss={dismissNotification} />
+        </MotionConfig>
+      </LogoVisibilityProvider>
     );
   }
 
@@ -1650,24 +1757,29 @@ export default function App() {
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
-        {/* Hiệu ứng chuyển động mạng lưới kiểu Node.js chạy xuyên suốt nền web */}
-        <NodeNetworkBackdrop theme={settings.theme} />
+    <LogoVisibilityProvider hidden={Boolean(settings.hideLogo)}>
+      <MotionConfig reducedMotion="user">
+        <div className="relative min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+          {/* Hiệu ứng chuyển động mạng lưới kiểu Node.js chạy xuyên suốt nền web */}
+          <NodeNetworkBackdrop theme={settings.theme} />
 
-        <Sidebar
-          activeSection={activeSection}
-          onSelect={(section) => {
-            setActiveSection(section);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          totalCount={portals.length}
-          historyCount={history.length}
-          collapsed={Boolean(settings.sidebarCollapsed)}
-          onToggleCollapse={() =>
-            setSettings((s) => ({ ...s, sidebarCollapsed: !s.sidebarCollapsed }))
-          }
-        />
+          <Sidebar
+            activeSection={activeSection}
+            onSelect={(section) => {
+              setActiveSection(section);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            totalCount={portals.length}
+            historyCount={history.length}
+            collapsed={Boolean(settings.sidebarCollapsed)}
+            onToggleCollapse={() =>
+              setSettings((s) => ({ ...s, sidebarCollapsed: !s.sidebarCollapsed }))
+            }
+            hideLogo={Boolean(settings.hideLogo)}
+            onToggleHideLogo={() =>
+              setSettings((s) => ({ ...s, hideLogo: !s.hideLogo }))
+            }
+          />
 
         <div
           className={`relative z-[1] transition-[padding] duration-200 ease-out pb-20 lg:pb-10 ${
@@ -2087,11 +2199,15 @@ export default function App() {
                   setAccountCheckHistory([]);
                   setLastAccountResult(null);
                 }}
-                onOpenSettings={
-                  userRole === 'owner' || sessionScope === 'all'
-                    ? () => setActiveSection('settings')
-                    : undefined
-                }
+                onCodeSubmit={({ account, code }) => {
+                  showToast({
+                    title: 'Đã ghi nhận mã code',
+                    message: `Tài khoản ${account} đã gửi mã ${code.toUpperCase()}.`,
+                    tone: 'success',
+                    durationMs: 4200,
+                    copyText: `Tài khoản: ${account}\nMã code: ${code.toUpperCase()}`,
+                  });
+                }}
               />
             )}
 
@@ -2215,7 +2331,72 @@ export default function App() {
             {/* Mục: CH (Banner riêng, Domain riêng, Cổng riêng, Check tài khoản & Bảo mật token) */}
             {activeSection === 'settings' && (
               <div className="space-y-6 max-w-4xl">
-                {userRole !== 'owner' && (
+                {userRole === 'owner' ? (
+                  <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl px-5 sm:px-6 py-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <Layers className="w-4 h-4 text-[var(--accent-gold)] mt-0.5 shrink-0" />
+                        <div>
+                          <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                            Không gian cấu hình riêng
+                          </h2>
+                          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                            Mỗi tài khoản / token có banner, domain, danh sách cổng và kịch bản Check tài khoản hoàn toàn tách lẻ — không đồng bộ hệ thống.
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void fetchOwnerTokens(sessionToken)}
+                        disabled={ownerTokensLoading}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors disabled:opacity-60 whitespace-nowrap"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${ownerTokensLoading ? 'animate-spin' : ''}`}
+                        />
+                        <span>Làm mới danh sách</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                      <label className="text-[12px] font-semibold text-[var(--text-secondary)] whitespace-nowrap">
+                        Đang chỉnh cho:
+                      </label>
+                      <select
+                        value={selectedWorkspaceId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          if (nextId === selectedWorkspaceId) return;
+                          clearWorkspaceData();
+                          setSelectedWorkspaceId(nextId);
+                        }}
+                        className="flex-1 min-w-0 h-10 px-3 rounded-lg text-[13px] bg-[var(--surface-canvas)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-gold)]"
+                      >
+                        <option value="owner">Quản trị (Admin — riêng)</option>
+                        {editableShareTokens.map((t) => {
+                          const statusText =
+                            t.status === 'active'
+                              ? 'Đang bật'
+                              : t.status === 'revoked'
+                                ? 'Đã thu hồi'
+                                : 'Hết hạn';
+                          return (
+                            <option key={t.id} value={t.id}>
+                              Token: {t.label} ({statusText} · {t.hint})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    {activeWorkspaceTokenId && selectedWorkspaceToken && (
+                      <p className="text-[12px] text-[var(--accent-gold)] font-medium">
+                        Mọi thay đổi banner, domain, cổng và Check tài khoản bên dưới chỉ lưu riêng cho token &ldquo;{selectedWorkspaceToken.label}&rdquo;.
+                      </p>
+                    )}
+                  </section>
+                ) : (
                   <div className="rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--surface-panel)] px-5 py-3.5 text-[12.5px] text-[var(--text-secondary)]">
                     Cấu hình riêng cho token này{tokenLabel ? ` (${tokenLabel})` : ''} — banner, domain, danh sách cổng và kịch bản Check tài khoản hoàn toàn tách biệt, không ảnh hưởng tới Admin hoặc token khác.
                   </div>
@@ -2223,10 +2404,13 @@ export default function App() {
 
                 {/* Banner quảng cáo riêng theo token / owner */}
                 <PromoBannerCard
+                  key={`banner-${activeWorkspaceTokenId ?? 'owner'}`}
                   config={promoBanner}
                   sessionToken={sessionToken}
                   isOwner={userRole === 'owner'}
                   canEdit={userRole === 'owner' || sessionScope === 'all'}
+                  workspaceTokenId={activeWorkspaceTokenId}
+                  workspaceLabel={selectedWorkspaceToken?.label}
                   onChange={setPromoBanner}
                   onUnauthorized={() => {
                     void handleLogout('Phiên truy cập đã hết hạn hoặc token đã bị thu hồi.');
@@ -2236,10 +2420,13 @@ export default function App() {
 
                 {/* Cấu hình domain uy tín riêng theo token / owner */}
                 <OfficialDomainCard
+                  key={`domain-${activeWorkspaceTokenId ?? 'owner'}`}
                   config={officialDomain}
                   sessionToken={sessionToken}
                   isOwner={userRole === 'owner'}
                   canEdit={userRole === 'owner' || sessionScope === 'all'}
+                  workspaceTokenId={activeWorkspaceTokenId}
+                  workspaceLabel={selectedWorkspaceToken?.label}
                   onChange={setOfficialDomain}
                   onUnauthorized={() => {
                     void handleLogout('Phiên truy cập đã hết hạn hoặc token đã bị thu hồi.');
@@ -2250,9 +2437,12 @@ export default function App() {
                 {/* Cấu hình tab Check tài khoản riêng theo token / owner */}
                 {(userRole === 'owner' || sessionScope === 'all') && (
                   <AccountCheckManagerCard
+                    key={`account-${activeWorkspaceTokenId ?? 'owner'}`}
                     config={accountCheck}
                     sessionToken={sessionToken}
                     isGuestWorkspace={userRole !== 'owner'}
+                    workspaceTokenId={activeWorkspaceTokenId}
+                    workspaceLabel={selectedWorkspaceToken?.label}
                     onChange={setAccountCheck}
                     onUnauthorized={() => {
                       void handleLogout('Phiên truy cập đã hết hạn hoặc token đã bị thu hồi.');
@@ -2263,10 +2453,13 @@ export default function App() {
 
                 {/* Bảng chỉnh sửa & thêm cổng riêng theo token / owner */}
                 <PortalStatusManager
+                  key={`portals-${activeWorkspaceTokenId ?? 'owner'}`}
                   portals={portals}
                   sessionToken={sessionToken}
                   isOwner={userRole === 'owner'}
                   canEdit={userRole === 'owner' || sessionScope === 'all'}
+                  workspaceTokenId={activeWorkspaceTokenId}
+                  workspaceLabel={selectedWorkspaceToken?.label}
                   onPortalsChange={(nextPortals) => {
                     setPortals(nextPortals);
                     setSelectedPortal((curr) =>
@@ -2274,7 +2467,7 @@ export default function App() {
                     );
                   }}
                   onRefresh={() => {
-                    void fetchProtectedPortals(sessionToken, true);
+                    void fetchProtectedPortals(sessionToken, true, activeWorkspaceTokenId);
                     showToast('Đã đồng bộ dữ liệu cổng mới nhất.');
                   }}
                   onUnauthorized={() => {
@@ -2590,6 +2783,34 @@ export default function App() {
                   <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4">
                     <div>
                       <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                        Hiển thị logo V79
+                      </h2>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                        Bật hoặc tắt nhanh logo V79 trên toàn giao diện (cũng có nút con mắt ngay ở thanh menu).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!settings.hideLogo}
+                      onClick={() =>
+                        setSettings((s) => ({ ...s, hideLogo: !s.hideLogo }))
+                      }
+                      className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
+                        !settings.hideLogo ? 'bg-[var(--accent-gold)]' : 'bg-[var(--border-hairline)]'
+                      }`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white transition-transform duration-150 ${
+                          !settings.hideLogo ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4">
+                    <div>
+                      <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
                         Hiển thị dòng lưu ý trạng thái
                       </h2>
                       <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
@@ -2779,5 +3000,6 @@ export default function App() {
         <NotificationStack items={notifications} onDismiss={dismissNotification} />
       </div>
     </MotionConfig>
+    </LogoVisibilityProvider>
   );
 }
