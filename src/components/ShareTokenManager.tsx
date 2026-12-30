@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { LinkGuardConfig, formatVietnameseDateTime } from '../data/portals';
 import type { TokenScope } from './TokenGate';
+import { confirmSweetAlert } from '../utils/swal';
 
 export interface ShareTokenItem {
   id: string;
@@ -31,6 +32,7 @@ export interface ShareTokenItem {
 interface ShareTokenManagerProps {
   sessionToken: string | null;
   linkGuard?: LinkGuardConfig | null;
+  refreshKey?: number;
   onUnauthorized: () => void;
   onNotify: (message: string) => void;
 }
@@ -76,6 +78,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
   sessionToken,
   linkGuard,
+  refreshKey = 0,
   onUnauthorized,
   onNotify,
 }) => {
@@ -94,7 +97,6 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
     expiresAt: number | null;
   } | null>(null);
   const [copiedType, setCopiedType] = useState<'token' | 'link-all' | 'link-v79' | null>(null);
-  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
   const authHeaders = useCallback(
     (extra?: Record<string, string>) => {
@@ -129,7 +131,7 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
 
   useEffect(() => {
     void loadTokens();
-  }, [loadTokens]);
+  }, [loadTokens, refreshKey]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -241,7 +243,6 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
         return;
       }
       setTokens((prev) => prev.map((t) => (t.id === id ? data.token! : t)));
-      setConfirmRevokeId(null);
       onNotify(`Đã thu hồi token "${data.token.label}". Phiên đang mở sẽ bị khóa ngay.`);
     } catch {
       setError('Lỗi kết nối máy chủ khi thu hồi token.');
@@ -252,9 +253,9 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
   const inviteV79Url = newlyCreated ? buildInviteUrl(newlyCreated.tokenValue, true) : '';
 
   return (
-    <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
+    <section className="ui-card rounded-2xl overflow-hidden">
       {/* Tiêu đề khu vực */}
-      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <KeyRound className="w-4 h-4 text-[var(--accent-gold)] mt-1 shrink-0" />
           <div>
@@ -454,7 +455,6 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
           </div>
         ) : (
           tokens.map((item) => {
-            const isConfirming = confirmRevokeId === item.id;
             const statusText =
               item.status === 'active'
                 ? 'Đang hoạt động'
@@ -508,33 +508,24 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
 
                 {item.status === 'active' && (
                   <div className="shrink-0">
-                    {isConfirming ? (
-                      <span className="inline-flex items-center gap-3 text-[12px]">
-                        <button
-                          type="button"
-                          onClick={() => void handleRevoke(item.id)}
-                          className="font-semibold text-[var(--tone-bad)] hover:underline"
-                        >
-                          Xác nhận thu hồi
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRevokeId(null)}
-                          className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                        >
-                          Hủy
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmRevokeId(item.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--tone-bad-border)] text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                        <span>Thu hồi</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void confirmSweetAlert({
+                          title: `Thu hồi token "${item.label}"?`,
+                          text: 'Phiên đang mở bằng token này sẽ bị khóa ngay lập tức.',
+                          confirmText: 'Thu hồi ngay',
+                          cancelText: 'Hủy',
+                          tone: 'danger',
+                        }).then((ok) => {
+                          if (ok) void handleRevoke(item.id);
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--tone-bad-border)] text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>Thu hồi</span>
+                    </button>
                   </div>
                 )}
               </div>

@@ -479,6 +479,102 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json({ tokenValue: rawTokenValue, token: serializeShareToken(record) }, 201);
   }
 
+  // 7b. Tạo hàng loạt token chia sẻ theo danh sách tên tài khoản (tối đa 50 tài khoản/lần)
+  if (method === 'POST' && path === '/api/owner/tokens/batch') {
+    if (session.role !== 'owner') {
+      return json({ error: 'Chỉ chủ sở hữu mới có quyền tạo token chia sẻ.' }, 403);
+    }
+    const body = await readBody(request);
+    const rawInput = Array.isArray(body.labels)
+      ? body.labels.filter((item: unknown): item is string => typeof item === 'string')
+      : typeof body.labels === 'string'
+        ? body.labels.split(/[\r\n,;]+/)
+        : [];
+
+    const seen = new Set<string>();
+    const labels: string[] = [];
+    let skippedCount = 0;
+
+    for (const part of rawInput) {
+      const cleaned = part.trim().slice(0, 60);
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) {
+        skippedCount += 1;
+        continue;
+      }
+      seen.add(key);
+      labels.push(cleaned);
+    }
+
+    if (labels.length === 0) {
+      return json({ error: 'Vui lòng nhập ít nhất 1 tên tài khoản hợp lệ.' }, 400);
+    }
+    if (labels.length > 50) {
+      return json({ error: 'Mỗi lần chỉ tạo tối đa 50 tài khoản. Vui lòng chia nhỏ danh sách.' }, 400);
+    }
+
+    const scope: TokenScope = body.scope === 'transfer' ? 'transfer' : 'all';
+    const durationKey =
+      typeof body.duration === 'string' && body.duration in DURATION_OPTIONS_MS
+        ? body.duration
+        : '24h';
+    const durationMs = DURATION_OPTIONS_MS[durationKey];
+    const now = Date.now();
+
+    const activeHashes = new Set<string>();
+    for (const existing of store.shareTokens) {
+      if (existing.revokedAt === null && (existing.expiresAt === null || existing.expiresAt > now)) {
+        activeHashes.add(existing.tokenHash);
+      }
+    }
+    const existingIds = new Set(store.shareTokens.map((t) => t.id));
+
+    const created: { tokenValue: string; token: ReturnType<typeof serializeShareToken> }[] = [];
+    for (const label of labels) {
+      let rawTokenValue = '';
+      let tokenHash = '';
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = generateShareTokenValue(scope);
+        const hash = await hmacSha256Hex(store.tokenPepperHex, candidate);
+        if (!activeHashes.has(hash)) {
+          rawTokenValue = candidate;
+          tokenHash = hash;
+          activeHashes.add(hash);
+          break;
+        }
+      }
+      if (!rawTokenValue) continue;
+
+      let id = randomHex(8);
+      while (existingIds.has(id)) {
+        id = randomHex(8);
+      }
+      existingIds.add(id);
+
+      const record: ShareTokenRecord = {
+        id,
+        label,
+        hint: rawTokenValue.slice(-4),
+        scope,
+        tokenHash,
+        createdAt: now,
+        expiresAt: durationMs === null ? null : now + durationMs,
+        revokedAt: null,
+        useCount: 0,
+        lastUsedAt: null,
+      };
+      store.shareTokens.push(record);
+      created.push({
+        tokenValue: rawTokenValue,
+        token: serializeShareToken(record),
+      });
+    }
+
+    await saveAuthStore(kv, store);
+    return json({ created, skippedCount }, 201);
+  }
+
   // 8. Thu hồi token chia sẻ
   if (method === 'DELETE' && path.startsWith('/api/owner/tokens/')) {
     if (session.role !== 'owner') {

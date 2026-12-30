@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { OfficialDomainConfig, formatVietnameseDateTime } from '../data/portals';
+import { confirmSweetAlert } from '../utils/swal';
 
 interface OfficialDomainCardProps {
   config: OfficialDomainConfig | null;
@@ -65,7 +66,6 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
     config?.note || 'Địa chỉ chính thức duy nhất — độ nhả cao, độ bảo mật cao, nạp rút ổn định.'
   );
   const [saving, setSaving] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,7 +80,6 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
 
   useEffect(() => {
     setError(null);
-    setConfirmClear(false);
   }, [workspaceTokenId]);
 
   const buildHeaders = (json = false): Record<string, string> => {
@@ -149,7 +148,6 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
         return;
       }
       onChange(null);
-      setConfirmClear(false);
       setDomainInput('');
       onNotify('Đã gỡ cấu hình domain cổng tổng.');
     } catch {
@@ -170,8 +168,8 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
   };
 
   return (
-    <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-start justify-between gap-3">
+    <section className="ui-card rounded-2xl overflow-hidden">
+      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <ShieldCheck className="w-4 h-4 text-[var(--tone-good)] mt-1 shrink-0" />
           <div>
@@ -306,35 +304,27 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div>
-                {config &&
-                  (confirmClear ? (
-                    <span className="inline-flex items-center gap-3 text-[12px]">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void handleClear()}
-                        className="font-semibold text-[var(--tone-bad)] hover:underline"
-                      >
-                        Xác nhận gỡ domain
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClear(false)}
-                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      >
-                        Hủy
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmClear(true)}
-                      className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Gỡ cấu hình</span>
-                    </button>
-                  ))}
+                {config && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      void confirmSweetAlert({
+                        title: 'Gỡ cấu hình domain cổng tổng?',
+                        text: `Domain "${config.domain}" sẽ bị gỡ khỏi không gian cấu hình này.`,
+                        confirmText: 'Gỡ cấu hình',
+                        cancelText: 'Hủy',
+                        tone: 'danger',
+                      }).then((ok) => {
+                        if (ok) void handleClear();
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Gỡ cấu hình</span>
+                  </button>
+                )}
               </div>
 
               <button

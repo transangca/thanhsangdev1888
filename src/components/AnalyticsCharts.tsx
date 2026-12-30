@@ -92,17 +92,17 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch"
     >
       {/* Biểu đồ cột so sánh tỷ lệ % */}
-      <div className="xl:col-span-8 bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl p-5 sm:p-6 flex flex-col">
-        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mb-4">
+      <div className="xl:col-span-8 ui-card rounded-2xl p-5 sm:p-6 flex flex-col">
+        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 mb-4 pb-3 border-b border-[var(--border-hairline)]/75">
           <div>
-            <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
+            <h2 className="font-display text-[15.5px] font-bold tracking-tight text-[var(--text-primary)]">
               So sánh tỷ lệ tham khảo (%) giữa các cổng
             </h2>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
               Đường kẻ đỏ đánh dấu ngưỡng cảnh báo 60% · Bấm vào cột để xem chi tiết
             </p>
           </div>
-          <div className="text-[12px] font-mono-num text-[var(--text-secondary)] shrink-0">
+          <div className="text-[12px] font-mono-num text-[var(--text-secondary)] bg-[var(--surface-recessed)] border border-[var(--border-hairline)] px-2.5 py-1 rounded-lg shrink-0">
             Trung bình: <strong className="text-[var(--accent-gold)]">{avgRate}%</strong>
           </div>
         </div>
@@ -149,7 +149,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   if (!active || !payload || !payload.length) return null;
                   const item = payload[0].payload as BarDatum;
                   return (
-                    <div className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-lg px-3 py-2 text-[12px]">
+                    <div className="ui-card rounded-xl px-3.5 py-2.5 text-[12px]">
                       <p className="font-display font-bold text-[var(--accent-gold)]">
                         {item.name}
                       </p>
@@ -195,9 +195,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       </div>
 
       {/* Biểu đồ tròn tỷ trọng đánh giá % */}
-      <div className="xl:col-span-4 bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl p-5 sm:p-6 flex flex-col">
-        <div className="mb-3">
-          <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
+      <div className="xl:col-span-4 ui-card rounded-2xl p-5 sm:p-6 flex flex-col">
+        <div className="mb-3 pb-3 border-b border-[var(--border-hairline)]/75">
+          <h2 className="font-display text-[15.5px] font-bold tracking-tight text-[var(--text-primary)]">
             Tỷ trọng mức đánh giá
           </h2>
           <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
@@ -233,7 +233,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   if (!active || !payload || !payload.length) return null;
                   const item = payload[0].payload as PieDatum;
                   return (
-                    <div className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-lg px-3 py-2 text-[12px]">
+                    <div className="ui-card rounded-xl px-3.5 py-2.5 text-[12px]">
                       <p className="font-semibold text-[var(--text-primary)]">
                         Mức {item.rating}
                       </p>

@@ -19,6 +19,7 @@ import {
   getRatingToneClass,
 } from '../data/portals';
 import { CountryFlag } from './CountryFlag';
+import { confirmSweetAlert } from '../utils/swal';
 
 interface PortalStatusManagerProps {
   portals: PortalRecord[];
@@ -52,7 +53,6 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [draftRating, setDraftRating] = useState<PortalRating>('Trung bình');
@@ -65,7 +65,6 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
   // Biểu mẫu thêm cổng mới
   const [showAddForm, setShowAddForm] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [newCountry, setNewCountry] = useState('Việt Nam');
   const [newYears, setNewYears] = useState('');
@@ -102,8 +101,6 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
   useEffect(() => {
     setEditingId(null);
     setShowAddForm(false);
-    setConfirmResetAll(false);
-    setConfirmDeleteId(null);
     setError(null);
   }, [workspaceTokenId]);
 
@@ -322,7 +319,6 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
         return;
       }
       onPortalsChange(data.portals);
-      setConfirmDeleteId(null);
       setEditingId(null);
       onNotify(`Đã xóa cổng ${portal.name.toUpperCase()} khỏi danh sách riêng.`);
     } catch {
@@ -354,7 +350,6 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
         return;
       }
       onPortalsChange(data.portals);
-      setConfirmResetAll(false);
       setEditingId(null);
       onNotify('Đã khôi phục tất cả cổng về dữ liệu mặc định ban đầu.');
     } catch {
@@ -365,9 +360,9 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
   };
 
   return (
-    <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
+    <section className="ui-card rounded-2xl overflow-hidden">
       {/* Tiêu đề */}
-      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-start justify-between gap-3">
+      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <OctagonAlert className="w-4 h-4 text-[var(--tone-bad)] mt-1 shrink-0" />
           <div>
@@ -420,34 +415,25 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
           </button>
 
           {allowEdit && portals.some((p) => p.updatedAt && !p.isCustom) && (
-            confirmResetAll ? (
-              <span className="inline-flex items-center gap-2 text-[12px]">
-                <button
-                  type="button"
-                  disabled={savingId === '__all__'}
-                  onClick={() => void handleResetAll()}
-                  className="font-semibold text-[var(--tone-bad)] hover:underline whitespace-nowrap"
-                >
-                  Xác nhận đặt lại
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetAll(false)}
-                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                >
-                  Hủy
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmResetAll(true)}
-                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] px-2.5 py-1.5 rounded-lg hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Đặt lại gốc</span>
-              </button>
-            )
+            <button
+              type="button"
+              disabled={savingId === '__all__'}
+              onClick={() => {
+                void confirmSweetAlert({
+                  title: 'Đặt lại tất cả cổng về gốc?',
+                  text: 'Toàn bộ chỉnh sửa trạng thái cổng trong không gian này sẽ trở về dữ liệu mặc định.',
+                  confirmText: 'Đặt lại gốc',
+                  cancelText: 'Hủy',
+                  tone: 'danger',
+                }).then((ok) => {
+                  if (ok) void handleResetAll();
+                });
+              }}
+              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] px-2.5 py-1.5 rounded-lg hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Đặt lại gốc</span>
+            </button>
           )}
         </div>
       </div>
@@ -854,35 +840,25 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div>
                         {portal.isCustom ? (
-                          confirmDeleteId === portal.id ? (
-                            <span className="inline-flex items-center gap-2 text-[12px]">
-                              <button
-                                type="button"
-                                disabled={isSaving}
-                                onClick={() => void handleDeletePortal(portal)}
-                                className="font-semibold text-[var(--tone-bad)] hover:underline whitespace-nowrap"
-                              >
-                                Xác nhận xóa cổng
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                              >
-                                Hủy
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isSaving}
-                              onClick={() => setConfirmDeleteId(portal.id)}
-                              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Xóa cổng này</span>
-                            </button>
-                          )
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => {
+                              void confirmSweetAlert({
+                                title: `Xóa cổng ${portal.name.toUpperCase()}?`,
+                                text: 'Cổng tùy chỉnh này sẽ bị gỡ khỏi danh sách riêng.',
+                                confirmText: 'Xóa cổng',
+                                cancelText: 'Hủy',
+                                tone: 'danger',
+                              }).then((ok) => {
+                                if (ok) void handleDeletePortal(portal);
+                              });
+                            }}
+                            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Xóa cổng này</span>
+                          </button>
                         ) : (
                           portal.updatedAt && (
                             <button

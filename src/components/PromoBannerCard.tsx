@@ -9,6 +9,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { PromoBannerConfig, formatVietnameseDateTime } from '../data/portals';
+import { confirmSweetAlert } from '../utils/swal';
 
 interface PromoBannerCardProps {
   config: PromoBannerConfig | null;
@@ -96,7 +97,6 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
   const [enabled, setEnabled] = useState(config ? config.enabled : true);
   const [saving, setSaving] = useState(false);
   const [processingImg, setProcessingImg] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -109,7 +109,6 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
 
   useEffect(() => {
     setError(null);
-    setConfirmDelete(false);
   }, [workspaceTokenId]);
 
   const buildHeaders = (json = false): Record<string, string> => {
@@ -212,7 +211,6 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
       setImageUrl('');
       setTargetUrl('');
       setTitle('');
-      setConfirmDelete(false);
       onNotify('Đã gỡ banner quảng cáo khỏi đầu trang.');
     } catch {
       setError('Lỗi kết nối máy chủ khi gỡ banner.');
@@ -236,8 +234,8 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
   if (!allowEdit) {
     if (!config || !config.enabled) return null;
     return (
-      <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-        <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3 border-b border-[var(--border-hairline)]">
+      <section className="ui-card rounded-2xl overflow-hidden">
+        <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35">
           <div className="flex items-center gap-2.5">
             <Globe className="w-4 h-4 text-[var(--accent-gold)] shrink-0" />
             <div>
@@ -271,8 +269,8 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
   }
 
   return (
-    <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-start justify-between gap-3">
+    <section className="ui-card rounded-2xl overflow-hidden">
+      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <ImagePlus className="w-4 h-4 text-[var(--accent-gold)] mt-1 shrink-0" />
           <div>
@@ -417,35 +415,27 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {config &&
-              (confirmDelete ? (
-                <span className="inline-flex items-center gap-2 text-[12px]">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleDelete()}
-                    className="font-semibold text-[var(--tone-bad)] hover:underline whitespace-nowrap"
-                  >
-                    Xác nhận gỡ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    Hủy
-                  </button>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Gỡ banner</span>
-                </button>
-              ))}
+            {config && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  void confirmSweetAlert({
+                    title: 'Gỡ banner quảng cáo?',
+                    text: 'Banner sẽ không còn hiển thị ở đầu trang của không gian cấu hình này.',
+                    confirmText: 'Gỡ banner',
+                    cancelText: 'Hủy',
+                    tone: 'danger',
+                  }).then((ok) => {
+                    if (ok) void handleDelete();
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Gỡ banner</span>
+              </button>
+            )}
 
             <button
               type="submit"

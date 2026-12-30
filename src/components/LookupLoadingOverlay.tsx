@@ -161,7 +161,7 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            className="lookup-card-ambient relative w-full max-w-[440px] rounded-2xl bg-[var(--surface-panel)]/96 backdrop-blur-xl border border-[var(--border-hairline)] overflow-hidden shadow-[0_32px_80px_-24px_rgba(0,0,0,0.65)]"
+            className="lookup-card-ambient ui-modal-3d relative w-full max-w-[440px] rounded-2xl bg-[var(--surface-panel)] border border-[var(--border-hairline)] overflow-hidden"
           >
             {/* Tia sáng mảnh trượt ngang dọc mép trên */}
             <div aria-hidden="true" className="check-card-glow-bar" />

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MotionConfig, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   Search,
   Download,
@@ -29,7 +29,12 @@ import {
   ArrowRight,
   RefreshCw,
   Layers,
+  UserCheck,
+  ArrowLeftRight,
+  Zap,
 } from 'lucide-react';
+import vipLobbyHeroBg from './assets/images/vip_lobby_hero_bg_1798620132168.jpg';
+import vipVaultCardBg from './assets/images/vip_vault_card_bg_1798620132337.jpg';
 import {
   DEFAULT_SETTINGS,
   STORAGE_KEYS,
@@ -79,11 +84,11 @@ import {
 import { AccountCheckManagerCard } from './components/AccountCheckManagerCard';
 import { LookupLoadingOverlay, LookupJob } from './components/LookupLoadingOverlay';
 import {
-  NotificationStack,
+  fireSweetAlert,
+  confirmSweetAlert,
   NotificationInput,
-  ToastItem,
   ToastTone,
-} from './components/NotificationStack';
+} from './utils/swal';
 
 const SECTION_LABELS: Record<NavSection, string> = {
   overview: 'Tổng quan',
@@ -180,6 +185,24 @@ export default function App() {
       ? 'transfer'
       : 'overview'
   );
+  const NAV_ORDER: NavSection[] = [
+    'overview',
+    'check',
+    'account-check',
+    'database',
+    'transfer',
+    'simulation',
+    'history',
+    'settings',
+  ];
+  const prevSectionRef = useRef<NavSection>(activeSection);
+  const navDirectionRef = useRef<number>(1);
+  if (prevSectionRef.current !== activeSection) {
+    const prevIdx = NAV_ORDER.indexOf(prevSectionRef.current);
+    const nextIdx = NAV_ORDER.indexOf(activeSection);
+    navDirectionRef.current = nextIdx >= prevIdx ? 1 : -1;
+    prevSectionRef.current = activeSection;
+  }
   const [checkQuery, setCheckQuery] = useState('');
   const [checkCountryQuickFilter, setCheckCountryQuickFilter] = useState('');
   const [checkFeedback, setCheckFeedback] = useState<{
@@ -205,10 +228,8 @@ export default function App() {
     accountResult?: AccountCheckResult;
   } | null>(null);
   const lookupSeqRef = useRef(1);
-  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [privacyCurtain, setPrivacyCurtain] = useState(false);
   const [showCleanPresentation, setShowCleanPresentation] = useState(false);
-  const [notifications, setNotifications] = useState<ToastItem[]>([]);
 
   // Đổi mã token trong mục CH
   const [currentTokenInput, setCurrentTokenInput] = useState('');
@@ -218,9 +239,9 @@ export default function App() {
     message: string;
   } | null>(null);
   const [rotatingToken, setRotatingToken] = useState(false);
+  const [tokensRefreshKey, setTokensRefreshKey] = useState(0);
 
   const checkInputRef = useRef<HTMLInputElement>(null);
-  const toastSeqRef = useRef(1);
 
   // Đồng bộ giao diện tối / sáng với lớp dark trên <html>
   useEffect(() => {
@@ -568,56 +589,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [activeSection, isAuthenticated, privacyCurtain]);
 
-  const dismissNotification = useCallback((id: number) => {
-    setNotifications((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-
   const showToast = useCallback((input: string | NotificationInput) => {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    const createdAt = `${hh}:${mm}:${ss}`;
-
-    let payload: NotificationInput;
-    if (typeof input === 'string') {
-      const lower = input.toLowerCase();
-      const inferredTone: ToastTone =
-        lower.includes('không tìm thấy') || lower.includes('lỗi') || lower.includes('không thể')
-          ? 'danger'
-          : lower.includes('cảnh báo') || lower.includes('tạm')
-            ? 'warning'
-            : lower.includes('xóa')
-              ? 'info'
-              : 'success';
-      const inferredTitle =
-        inferredTone === 'danger'
-          ? 'Thông báo lưu ý'
-          : inferredTone === 'warning'
-            ? 'Cảnh báo hệ thống'
-            : inferredTone === 'info'
-              ? 'Đã cập nhật'
-              : 'Thao tác hoàn tất';
-      payload = {
-        title: inferredTitle,
-        message: input,
-        tone: inferredTone,
-        durationMs: inferredTone === 'danger' ? 4600 : 3800,
-      };
-    } else {
-      payload = input;
-    }
-
-    const nextItem: ToastItem = {
-      ...payload,
-      id: toastSeqRef.current++,
-      tone: payload.tone ?? 'info',
-      durationMs: payload.durationMs ?? 4800,
-      createdAt,
-    };
-
-    // Giữ tối đa 3 thông báo cùng lúc để giao diện luôn gọn gàng
-    setNotifications((prev) => [nextItem, ...prev].slice(0, 3));
+    fireSweetAlert(input);
   }, []);
 
   const handleToggleTheme = () => {
@@ -912,8 +885,9 @@ export default function App() {
           message: result.message,
           meta: result.extraNote || undefined,
           tone: result.tone,
-          durationMs: result.tone === 'danger' ? 6800 : 5200,
+          durationMs: result.tone === 'danger' ? 7200 : 5800,
           copyText: `Tài khoản: ${result.account}\nTrạng thái: ${result.title}\n${result.message}`,
+          asModal: true,
         });
         return;
       }
@@ -947,8 +921,9 @@ export default function App() {
         message: result.message,
         meta: result.extraNote || undefined,
         tone: result.tone,
-        durationMs: result.tone === 'danger' ? 6800 : 5200,
+        durationMs: result.tone === 'danger' ? 7200 : 5800,
         copyText: `Tài khoản: ${result.account}\nTrạng thái: ${result.title}\n${result.message}${result.extraNote ? `\nGhi chú: ${result.extraNote}` : ''}`,
+        asModal: true,
       });
       return;
     }
@@ -972,7 +947,8 @@ export default function App() {
             ? `Đã hiển thị ${suggestionCount} gợi ý gần đúng ngay dưới ô tìm kiếm.`
             : 'Vui lòng kiểm tra lại chính tả hoặc chọn trực tiếp từ danh sách cổng.',
         tone: 'warning',
-        durationMs: 5000,
+        durationMs: 5200,
+        asModal: true,
       });
     }
   }, [finalizePortalResult, showToast]);
@@ -1037,9 +1013,16 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleClearHistory = () => {
+  const handleClearHistory = async () => {
+    const ok = await confirmSweetAlert({
+      title: 'Xóa toàn bộ lịch sử tra cứu?',
+      text: 'Thao tác này sẽ xóa sạch các lượt tra cứu đã lưu trên thiết bị này.',
+      confirmText: 'Xóa tất cả',
+      cancelText: 'Hủy',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setHistory([]);
-    setConfirmClearHistory(false);
     showToast('Đã xóa toàn bộ lịch sử tra cứu.');
   };
 
@@ -1157,7 +1140,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-sm w-full text-center rounded-2xl bg-[var(--surface-panel)] border border-[var(--border-hairline)] p-6 space-y-4 cursor-default"
+            className="ui-modal-3d max-w-sm w-full text-center rounded-2xl bg-[var(--surface-panel)] p-6 space-y-4 cursor-default"
           >
             <div className="mx-auto w-11 h-11 rounded-full bg-[var(--surface-subtle)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--accent-gold)]">
               <EyeOff className="w-5 h-5" />
@@ -1207,7 +1190,6 @@ export default function App() {
             }}
           />
           {renderLiveShield()}
-          <NotificationStack items={notifications} onDismiss={dismissNotification} />
         </MotionConfig>
       </LogoVisibilityProvider>
     );
@@ -1216,7 +1198,7 @@ export default function App() {
   const renderCheckCard = () => (
     <section
       aria-label="Biểu mẫu kiểm tra cổng"
-      className="check-card-shell bg-[var(--surface-panel)]/90 backdrop-blur-md border border-[var(--border-hairline)] rounded-2xl p-5 sm:p-7 space-y-5"
+      className="ac-card-3d ac-card-3d--info relative overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 sm:p-7 space-y-5"
     >
       {/* Tia sáng mảnh trượt mượt dọc mép trên khung */}
       <div aria-hidden="true" className="check-card-glow-bar" />
@@ -1268,7 +1250,7 @@ export default function App() {
               }}
               placeholder="Nhập tên hoặc mã cổng (ví dụ: v79, e39, sunwin)..."
               autoComplete="off"
-              className="w-full h-12 pl-11 pr-16 rounded-xl text-[14px] font-medium bg-[var(--surface-canvas)]/95 border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)] transition-colors"
+              className="ac-input-3d w-full h-12 pl-11 pr-16 rounded-xl text-[14px] font-medium bg-[var(--surface-recessed)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-gold)] transition-colors"
             />
             {!checkQuery && (
               <kbd className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[11px] font-mono-num text-[var(--text-muted)] border border-[var(--border-hairline)] bg-[var(--surface-panel)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
@@ -1320,7 +1302,7 @@ export default function App() {
 
           <button
             type="submit"
-            className="gate-btn-sheen inline-flex items-center justify-center gap-2 h-12 px-7 rounded-xl text-[13.5px] font-bold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] shadow-[0_8px_22px_-10px_rgba(180,128,32,0.75)] hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent-gold)]"
+            className="ac-btn-gold-3d inline-flex items-center justify-center gap-2 h-12 px-7 rounded-xl text-[13.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent-gold)]"
           >
             <span>Kiểm tra ngay</span>
             <ArrowRight className="w-4 h-4 shrink-0" />
@@ -1406,7 +1388,7 @@ export default function App() {
           ))}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5 sm:gap-3">
           {quickPickPortals.map((portal) => (
             <button
               key={portal.id}
@@ -1415,12 +1397,17 @@ export default function App() {
                 setCheckQuery(portal.name.toUpperCase());
                 openPortalResult(portal);
               }}
-              className="group flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border text-left bg-[var(--surface-canvas)] border-[var(--border-hairline)] hover:bg-[var(--surface-subtle)] hover:border-[var(--accent-gold)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+              className="ui-tile-btn group flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] cursor-pointer"
             >
-              <span className="font-display text-[12.5px] font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-gold)] uppercase truncate transition-colors">
-                {portal.name}
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="w-6 h-6 rounded-lg bg-[var(--accent-gold)]/12 border border-[var(--accent-gold)]/30 flex items-center justify-center shrink-0 text-[var(--accent-gold)] group-hover:bg-[var(--accent-gold)] group-hover:text-[var(--accent-gold-fg)] transition-colors">
+                  <Zap className="w-3 h-3 stroke-[2.5]" />
+                </span>
+                <span className="font-display text-[13px] font-extrabold tracking-wide text-[var(--text-primary)] group-hover:text-[var(--accent-gold)] uppercase truncate transition-colors">
+                  {portal.name}
+                </span>
               </span>
-              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-55 group-hover:opacity-100 group-hover:text-[var(--accent-gold)] shrink-0 transition-[opacity,color]" />
+              <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-55 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:text-[var(--accent-gold)] shrink-0 transition-all" />
             </button>
           ))}
         </div>
@@ -1433,8 +1420,8 @@ export default function App() {
     const hasActiveFilters = Boolean(tableSearch.trim() || countryFilter || ratingFilter);
 
     return (
-      <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-        <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <section className="ui-card rounded-2xl overflow-hidden">
+        <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-recessed)]/65 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
               {limitRows ? 'Danh sách cổng tham khảo' : 'Cơ sở dữ liệu cổng thông tin'}
@@ -1564,7 +1551,7 @@ export default function App() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-left">
             <thead>
-              <tr className="border-b border-[var(--border-hairline)] text-[12px] font-medium text-[var(--text-muted)]">
+              <tr className="border-b border-[var(--border-hairline)] bg-[var(--surface-recessed)]/50 text-[11.5px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                 <th className="py-3 pl-5 sm:pl-6 pr-3 whitespace-nowrap">
                   <button
                     type="button"
@@ -1760,7 +1747,9 @@ export default function App() {
     <LogoVisibilityProvider hidden={Boolean(settings.hideLogo)}>
       <MotionConfig reducedMotion="user">
         <div className="relative min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)]">
-          {/* Hiệu ứng chuyển động mạng lưới kiểu Node.js chạy xuyên suốt nền web */}
+          {/* Nền ánh sáng dịu nhẹ */}
+          <div aria-hidden="true" className="vip-arena-backdrop" />
+          {/* Hiệu ứng chuyển động mạng lưới chạy xuyên suốt nền web */}
           <NodeNetworkBackdrop theme={settings.theme} />
 
           <Sidebar
@@ -1782,20 +1771,26 @@ export default function App() {
           />
 
         <div
-          className={`relative z-[1] transition-[padding] duration-200 ease-out pb-20 lg:pb-10 ${
-            settings.sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'
+          className={`relative z-[1] overflow-x-clip transition-[padding] duration-200 ease-out pb-20 lg:pb-10 ${
+            settings.sidebarCollapsed ? 'lg:pl-[74px]' : 'lg:pl-[264px]'
           }`}
         >
-          {/* Thanh tiêu đề trên cùng: lưới live nhanh, đổi giao diện sáng/tối & khóa phiên trên di động */}
-          <header className="app-topbar sticky top-0 z-10 h-14 px-4 sm:px-8 flex items-center justify-between gap-4 bg-[var(--surface-canvas)]/82 backdrop-blur-md border-b border-[var(--border-hairline)]">
-            <div className="flex items-center gap-2 min-w-0">
-              <BrandLogo className="h-5 w-auto lg:hidden shrink-0" />
-              <p className="text-[13px] text-[var(--text-muted)] truncate">
-                <span className="font-display font-semibold text-[var(--text-primary)]">
-                  Tra Cứu Cổng
+          {/* Thanh tiêu đề trên cùng nổi nhẹ, nút điều khiển 3D sắc nét */}
+          <header className="app-topbar ui-topbar sticky top-0 z-10 h-15 px-4 sm:px-8 flex items-center justify-between gap-4 bg-[var(--surface-panel)]/88 backdrop-blur-xl border-b border-[var(--border-hairline)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {!settings.hideLogo && (
+                <span className="ac-logo-plaque inline-flex items-center justify-center rounded-lg px-2 py-1 lg:hidden shrink-0">
+                  <BrandLogo className="h-4 w-auto" />
                 </span>
-                <span aria-hidden="true" className="mx-2">/</span>
-                <span>{SECTION_LABELS[activeSection]}</span>
+              )}
+              <p className="text-[13px] text-[var(--text-muted)] truncate flex items-center gap-1.5">
+                <span className="font-display font-bold text-[var(--text-primary)] tracking-tight">
+                  Tra Cứu <span className="text-[var(--accent-gold)]">Cổng</span>
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]/70 shrink-0" aria-hidden="true" />
+                <span className="font-medium text-[var(--text-secondary)] truncate">
+                  {SECTION_LABELS[activeSection]}
+                </span>
               </p>
             </div>
 
@@ -1804,7 +1799,7 @@ export default function App() {
                 type="button"
                 onClick={() => setShowCleanPresentation(true)}
                 title="Mở chế độ trình chiếu bài giảng sạch (chỉ chữ và sơ đồ, ẩn toàn bộ dữ liệu)"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold border border-[var(--accent-gold)]/60 text-[var(--accent-gold)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+                className="ui-pill-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold text-[var(--accent-gold)] border-[var(--accent-gold)]/45 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
               >
                 <BookOpenCheck className="w-3.5 h-3.5" />
                 <span className="hidden md:inline">Bài giảng sạch</span>
@@ -1814,7 +1809,7 @@ export default function App() {
                 type="button"
                 onClick={() => setPrivacyCurtain(true)}
                 title="Làm mờ tạm toàn màn hình để tránh lộ thông tin (nhấn Esc để mở lại)"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+                className="ui-pill-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
               >
                 <EyeOff className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Che tạm</span>
@@ -1827,10 +1822,10 @@ export default function App() {
                 }
                 aria-pressed={Boolean(settings.liveGrid)}
                 title="Bật/tắt lưới phủ dịu mắt khi chia sẻ màn hình"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
+                className={`ui-pill-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
                   isLiveShieldActive
-                    ? 'border-[var(--accent-gold)] bg-[var(--surface-subtle)] text-[var(--accent-gold)]'
-                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
+                    ? 'border-[var(--accent-gold)] text-[var(--accent-gold)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Grid3x3 className="w-3.5 h-3.5" />
@@ -1842,7 +1837,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleToggleTheme}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+                className="ui-pill-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
                 aria-label="Đổi giao diện tối và sáng"
               >
                 {settings.theme === 'dark' ? (
@@ -1855,14 +1850,39 @@ export default function App() {
             </div>
           </header>
 
-          {/* Nội dung chính */}
-          <motion.main
-            key={activeSection}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="max-w-[1220px] mx-auto px-4 sm:px-8 py-7 sm:py-9 space-y-6"
-          >
+          {/* Nội dung chính với hiệu ứng chuyển tab trượt ngang mượt như ứng dụng điện thoại */}
+          <AnimatePresence mode="wait" initial={false} custom={navDirectionRef.current}>
+            <motion.main
+              key={activeSection}
+              custom={navDirectionRef.current}
+              variants={{
+                enter: (dir: number) => ({
+                  opacity: 0,
+                  x: dir * 32,
+                  scale: 0.992,
+                }),
+                center: {
+                  opacity: 1,
+                  x: 0,
+                  scale: 1,
+                  transition: {
+                    x: { type: 'spring', stiffness: 390, damping: 34, mass: 0.85 },
+                    opacity: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
+                    scale: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+                  },
+                },
+                exit: (dir: number) => ({
+                  opacity: 0,
+                  x: dir * -24,
+                  scale: 0.992,
+                  transition: { duration: 0.14, ease: [0.4, 0, 1, 1] },
+                }),
+              }}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              className="max-w-[1220px] mx-auto px-4 sm:px-8 py-7 sm:py-9 space-y-6 will-change-transform"
+            >
             {/* Banner quảng cáo trên đầu trang: khi có ảnh banner, domain tự hiện nổi bật ngay phía trên ảnh */}
             {promoBanner && promoBanner.enabled && activeSection !== 'transfer' && (
               <a
@@ -1870,9 +1890,9 @@ export default function App() {
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Banner quảng cáo ${promoBanner.domain}`}
-                className="group block rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 backdrop-blur-sm transition-[border-color,transform] duration-200 hover:border-[var(--accent-gold)]"
+                className="ui-banner-frame group block rounded-2xl overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-panel)] transition-[border-color,transform] duration-200 hover:border-[var(--accent-gold)]"
               >
-                <div className="px-4 sm:px-5 py-2.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 bg-[var(--surface-subtle)]/75">
+                <div className="px-4 sm:px-5 py-2.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 bg-[var(--surface-recessed)]">
                   <div className="flex items-center gap-2 min-w-0">
                     <Globe className="w-4 h-4 text-[var(--accent-gold)] shrink-0" />
                     <span className="font-mono-num text-[13px] sm:text-[14px] font-bold text-[var(--accent-gold)] truncate">
@@ -1897,56 +1917,167 @@ export default function App() {
               </a>
             )}
 
-            {/* Tiêu đề trang */}
-            <div>
-              <h1 className="font-display text-[24px] sm:text-[28px] font-bold tracking-tight text-[var(--text-primary)] text-balance">
-                {activeSection === 'overview' && 'Tra cứu và đánh giá cổng thông tin'}
-                {activeSection === 'check' && 'Kiểm tra nhanh mã cổng'}
-                {activeSection === 'database' && 'Cơ sở dữ liệu cổng thông tin'}
-                {activeSection === 'transfer' && 'Chuyển điểm V79'}
-                {activeSection === 'simulation' && 'Mô phỏng cảnh báo gian lận'}
-                {activeSection === 'history' && 'Lịch sử tra cứu gần đây'}
-                {activeSection === 'settings' && 'CH — Cấu hình và bảo mật token'}
-              </h1>
-              {activeSection !== 'transfer' && (
-                <p className="mt-1.5 text-[14px] text-[var(--text-muted)] max-w-2xl">
-                  {activeSection === 'overview' &&
-                    'Theo dõi tỷ lệ phần trăm, mức độ rủi ro và cảnh báo nổi bật của từng cổng thông tin.'}
-                  {activeSection === 'check' &&
-                    'Chọn cổng kèm quốc kì từng quốc gia hoặc nhập mã trực tiếp để xem tỷ lệ tham khảo.'}
-                  {activeSection === 'database' &&
-                    'Tìm kiếm, lọc theo quốc gia và sắp xếp toàn bộ hồ sơ cổng thông tin.'}
-                  {activeSection === 'simulation' &&
-                    'Hoạt ảnh tự chạy minh họa các kịch bản bẫy tâm lý và rào cản rút tiền để mọi người nhận diện và né tránh.'}
-                  {activeSection === 'history' &&
-                    'Danh sách các mã cổng bạn đã mở xem gần đây trên trình duyệt này.'}
-                  {activeSection === 'settings' &&
-                    'Đổi giao diện tối sáng, tùy chỉnh hiển thị và quản lý mã token truy cập riêng.'}
-                </p>
-              )}
-            </div>
+            {/* Tiêu đề trang (mục Tổng quan hiển thị sân khấu Hero 3D riêng nổi bật bên dưới) */}
+            {activeSection !== 'account-check' && activeSection !== 'overview' && (
+              <div>
+                <h1 className="font-display text-[25px] sm:text-[31px] font-extrabold tracking-tight text-[var(--text-primary)] text-balance leading-tight">
+                  {activeSection === 'check' && 'Kiểm tra nhanh mã cổng'}
+                  {activeSection === 'database' && 'Cơ sở dữ liệu cổng thông tin'}
+                  {activeSection === 'transfer' && 'Chuyển điểm V79'}
+                  {activeSection === 'simulation' && 'Mô phỏng cảnh báo gian lận'}
+                  {activeSection === 'history' && 'Lịch sử tra cứu gần đây'}
+                  {activeSection === 'settings' && 'CH — Cấu hình và bảo mật token'}
+                </h1>
+                {activeSection !== 'transfer' && (
+                  <p className="mt-1.5 text-[14px] text-[var(--text-muted)] max-w-2xl leading-relaxed">
+                    {activeSection === 'check' &&
+                      'Chọn cổng hoặc nhập mã trực tiếp để kiểm tra tỷ lệ và thông tin chi tiết.'}
+                    {activeSection === 'database' &&
+                      'Tìm kiếm, lọc theo quốc gia và sắp xếp toàn bộ hồ sơ cổng thông tin.'}
+                    {activeSection === 'simulation' &&
+                      'Hoạt ảnh tự chạy minh họa các kịch bản bẫy tâm lý và rào cản rút tiền để mọi người nhận diện và né tránh.'}
+                    {activeSection === 'history' &&
+                      'Danh sách các mã cổng bạn đã mở xem gần đây trên trình duyệt này.'}
+                    {activeSection === 'settings' &&
+                      'Tùy chỉnh banner riêng, domain riêng, kịch bản check tài khoản và phân quyền token.'}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Mục: TỔNG QUAN */}
             {activeSection === 'overview' && (
               <>
+                {/* Khung Hero phẳng hiện đại: ảnh nền tối obsidian + nút tắt thao tác nhanh */}
+                <section
+                  aria-label="Sảnh điều khiển trung tâm"
+                  className="vip-hero-stage rounded-2xl"
+                >
+                  <img
+                    src={vipLobbyHeroBg}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-full object-cover object-center opacity-90"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-r from-[#04070e]/95 via-[#060d18]/80 to-[#04070e]/50"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="check-card-glow-bar"
+                  />
+
+                  <div className="relative z-10 px-6 sm:px-9 py-7 sm:py-9 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                    <div className="max-w-xl space-y-3">
+                      <div className="flex items-center gap-3">
+                        {!settings.hideLogo && (
+                          <span className="ac-logo-plaque inline-flex items-center justify-center rounded-xl px-3 py-1.5 shrink-0">
+                            <BrandLogo className="h-5 w-auto" />
+                          </span>
+                        )}
+                        <span className="text-[12px] font-semibold tracking-wide text-[#f4c563]">
+                          Trung tâm tra cứu &amp; kiểm tra
+                        </span>
+                      </div>
+
+                      <h1 className="font-display text-[26px] sm:text-[34px] font-extrabold tracking-tight text-white leading-[1.12] text-balance">
+                        Tra cứu cổng thông tin nhanh, rõ ràng &amp; chính xác
+                      </h1>
+                      <p className="text-[13.5px] sm:text-[14.5px] text-slate-300 leading-relaxed max-w-lg">
+                        Theo dõi cảnh báo rủi ro, kiểm tra trạng thái tài khoản và mở nhanh dữ liệu từng cổng chỉ với một chạm.
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-3 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveSection('check');
+                            window.setTimeout(() => checkInputRef.current?.focus(), 100);
+                          }}
+                          className="ac-btn-gold-3d inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13.5px] font-extrabold whitespace-nowrap cursor-pointer"
+                        >
+                          <Search className="w-4 h-4 stroke-[2.5]" />
+                          <span>Kiểm tra cổng</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('account-check')}
+                          className="vip-btn-glass inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-bold whitespace-nowrap cursor-pointer"
+                        >
+                          <UserCheck className="w-4 h-4 text-[#f4c563]" />
+                          <span>Check tài khoản</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('transfer')}
+                          className="vip-btn-glass inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-bold whitespace-nowrap cursor-pointer"
+                        >
+                          <ArrowLeftRight className="w-4 h-4 text-[#2ee6a6]" />
+                          <span>Chuyển điểm V79</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Khối thống kê nổi nhỏ bên phải trên sân khấu 3D */}
+                    <div className="grid grid-cols-2 gap-3 lg:w-[270px] shrink-0">
+                      <div className="rounded-2xl bg-black/55 backdrop-blur-md border border-[#f4c563]/30 px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+                        <p className="text-[11px] font-semibold text-slate-300">
+                          Tổng số cổng
+                        </p>
+                        <p className="mt-1 font-mono-num text-[26px] font-extrabold text-[#f4c563] leading-none">
+                          {stats.total}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-black/55 backdrop-blur-md border border-[#2ee6a6]/30 px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+                        <p className="text-[11px] font-semibold text-slate-300">
+                          Khu vực
+                        </p>
+                        <p className="mt-1 font-mono-num text-[26px] font-extrabold text-[#2ee6a6] leading-none">
+                          {countries.length}
+                        </p>
+                      </div>
+                      <div className="col-span-2 rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 px-4 py-3 flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                        <span className="text-[11.5px] font-semibold text-slate-300">
+                          Tỷ lệ cảnh báo đầu vào
+                        </span>
+                        <span className="font-mono-num text-[14px] font-extrabold text-[#ff5c7c]">
+                          {stats.poor} cổng
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Thẻ Domain uy tín — thiết kế két sắt carbon-ngọc lục bảo-vàng 3D */}
                 {officialDomain && (
                   <section
                     aria-label="Domain uy tín cổng tổng duy nhất"
-                    className="bg-[var(--tone-good-soft)] border border-[var(--border-hairline)] rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="ac-card-3d ac-card-3d--good relative overflow-hidden rounded-2xl border border-[#2ee6a6]/45 px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
-                    <div className="flex items-start sm:items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-[var(--tone-good)] text-[#062419] flex items-center justify-center shrink-0">
-                        <Globe className="w-4 h-4 stroke-[2.25]" />
+                    <img
+                      src={vipVaultCardBg}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 w-full h-full object-cover object-center opacity-85"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-r from-[#051410]/92 via-[#071a15]/82 to-[#051410]/68"
+                    />
+                    <div className="relative z-10 flex items-start sm:items-center gap-4 min-w-0">
+                      <div className="ac-medallion-3d w-11 h-11 rounded-xl bg-gradient-to-b from-[#31e6a6] to-[#057a52] text-[#032116] flex items-center justify-center shrink-0">
+                        <Globe className="w-5 h-5 stroke-[2.4]" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[12px] font-semibold text-[var(--tone-good)]">
+                        <p className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-[#2ee6a6]">
                           {officialDomain.label || 'Cổng tổng duy nhất'}
                         </p>
-                        <p className="font-mono-num text-[15px] font-bold text-[var(--text-primary)] truncate">
+                        <p className="font-mono-num text-[17px] sm:text-[18px] font-extrabold text-white truncate">
                           {officialDomain.domain}
                         </p>
                         {officialDomain.note && (
-                          <p className="text-[12px] text-[var(--text-secondary)] truncate">
+                          <p className="text-[12px] text-slate-300 truncate">
                             {officialDomain.note}
                           </p>
                         )}
@@ -1957,26 +2088,29 @@ export default function App() {
                       href={officialDomain.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12px] font-semibold bg-[var(--tone-good)] text-[#062419] hover:brightness-105 transition-[filter] whitespace-nowrap"
+                      className="vip-btn-emerald relative z-10 self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-[13px] font-extrabold whitespace-nowrap"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
+                      <ExternalLink className="w-4 h-4 stroke-[2.4]" />
                       <span>Mở cổng tổng</span>
                     </a>
                   </section>
                 )}
 
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-                  <div className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+                  <div className="ui-kpi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+                    <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[var(--accent-gold)]/70 via-[var(--accent-gold)] to-transparent" />
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-[12px] font-medium text-[var(--text-muted)]">
+                      <p className="text-[12px] font-semibold text-[var(--text-muted)]">
                         Tổng số cổng
                       </p>
-                      <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)] shrink-0" />
+                      <span className="w-8 h-8 rounded-xl bg-[var(--accent-gold-bg)] border border-[var(--accent-gold)]/25 flex items-center justify-center shrink-0">
+                        <ShieldCheck className="w-4 h-4 text-[var(--accent-gold)]" />
+                      </span>
                     </div>
-                    <p className="mt-2.5 font-mono-num text-[28px] font-bold text-[var(--accent-gold)] leading-none">
+                    <p className="mt-2.5 font-mono-num text-[30px] font-bold text-[var(--accent-gold)] leading-none tracking-tight">
                       {stats.total}
                     </p>
-                    <div className="mt-3">
+                    <div className="mt-3.5">
                       <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                         <div
                           className="h-full rounded-full bg-[var(--accent-gold)]"
@@ -1984,22 +2118,25 @@ export default function App() {
                         />
                       </div>
                       <p className="mt-1.5 text-[12px] text-[var(--text-muted)] font-mono-num">
-                        Tỷ lệ TB: {stats.avgRate}%
+                        Tỷ lệ TB: <strong className="text-[var(--text-secondary)]">{stats.avgRate}%</strong>
                       </p>
                     </div>
                   </div>
 
-                  <div className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+                  <div className="ui-kpi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+                    <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[var(--tone-good)]/70 via-[var(--tone-good)] to-transparent" />
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-[12px] font-medium text-[var(--text-muted)]">
+                      <p className="text-[12px] font-semibold text-[var(--text-muted)]">
                         Mức tốt và cao
                       </p>
-                      <TrendingUp className="w-4 h-4 text-[var(--tone-good)] shrink-0" />
+                      <span className="w-8 h-8 rounded-xl bg-[var(--tone-good-soft)] border border-[var(--tone-good)]/25 flex items-center justify-center shrink-0">
+                        <TrendingUp className="w-4 h-4 text-[var(--tone-good)]" />
+                      </span>
                     </div>
-                    <p className="mt-2.5 font-mono-num text-[28px] font-bold text-[var(--tone-good)] leading-none">
+                    <p className="mt-2.5 font-mono-num text-[30px] font-bold text-[var(--tone-good)] leading-none tracking-tight">
                       {stats.good + stats.high}
                     </p>
-                    <div className="mt-3">
+                    <div className="mt-3.5">
                       <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
@@ -2014,17 +2151,20 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+                  <div className="ui-kpi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+                    <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[var(--tone-mid)]/70 via-[var(--tone-mid)] to-transparent" />
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-[12px] font-medium text-[var(--text-muted)]">
+                      <p className="text-[12px] font-semibold text-[var(--text-muted)]">
                         Mức trung bình
                       </p>
-                      <AlertTriangle className="w-4 h-4 text-[var(--tone-mid)] shrink-0" />
+                      <span className="w-8 h-8 rounded-xl bg-[var(--tone-mid-soft)] border border-[var(--tone-mid)]/25 flex items-center justify-center shrink-0">
+                        <AlertTriangle className="w-4 h-4 text-[var(--tone-mid)]" />
+                      </span>
                     </div>
-                    <p className="mt-2.5 font-mono-num text-[28px] font-bold text-[var(--tone-mid)] leading-none">
+                    <p className="mt-2.5 font-mono-num text-[30px] font-bold text-[var(--tone-mid)] leading-none tracking-tight">
                       {stats.medium}
                     </p>
-                    <div className="mt-3">
+                    <div className="mt-3.5">
                       <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
@@ -2039,17 +2179,20 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="bg-[var(--surface-panel)] border border-[var(--tone-bad-border)] rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+                  <div className="ui-kpi-card ui-kpi-card--bad rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+                    <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[var(--tone-bad)] via-[var(--tone-bad)]/80 to-transparent" />
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-[12px] font-semibold text-[var(--tone-bad)]">
+                      <p className="text-[12px] font-bold text-[var(--tone-bad)]">
                         Cần cảnh báo
                       </p>
-                      <OctagonAlert className="w-5 h-5 text-[var(--tone-bad)] shrink-0 stroke-[2.2]" />
+                      <span className="w-8 h-8 rounded-xl bg-[var(--tone-bad-soft)] border border-[var(--tone-bad-border)] flex items-center justify-center shrink-0">
+                        <OctagonAlert className="w-4 h-4 text-[var(--tone-bad)] stroke-[2.2]" />
+                      </span>
                     </div>
-                    <p className="mt-2.5 font-mono-num text-[28px] font-bold text-[var(--tone-bad)] leading-none">
+                    <p className="mt-2.5 font-mono-num text-[30px] font-bold text-[var(--tone-bad)] leading-none tracking-tight">
                       {stats.poor}
                     </p>
-                    <div className="mt-3">
+                    <div className="mt-3.5">
                       <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
@@ -2058,7 +2201,7 @@ export default function App() {
                           className="h-full rounded-full bg-[var(--tone-bad)]"
                         />
                       </div>
-                      <p className="mt-1.5 text-[12px] text-[var(--tone-bad)] tabular-nums font-medium">
+                      <p className="mt-1.5 text-[12px] text-[var(--tone-bad)] tabular-nums font-semibold">
                         {stats.poorPct}% mức kém đầu vào
                       </p>
                     </div>
@@ -2072,22 +2215,22 @@ export default function App() {
                 {stats.criticalPortals.length > 0 && (
                   <section
                     aria-label="Cảnh báo cổng Không OK và tỷ lệ thấp dưới 60%"
-                    className="bg-[var(--tone-bad-soft)] border border-[var(--tone-bad-border)] rounded-xl px-5 py-4 flex flex-col gap-3.5 overflow-hidden"
+                    className="ac-card-3d ac-card-3d--danger bg-[var(--surface-panel)] border border-[var(--tone-bad-border)] rounded-2xl px-5 py-4 flex flex-col gap-3.5 overflow-hidden"
                   >
                     <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                       <div className="relative shrink-0">
                         <motion.span
                           aria-hidden="true"
-                          animate={{ scale: [1, 1.35, 1], opacity: [0.55, 0, 0.55] }}
+                          animate={{ scale: [1, 1.35, 1], opacity: [0.5, 0, 0.5] }}
                           transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-                          className="absolute inset-0 rounded-full bg-[var(--tone-bad)]"
+                          className="absolute inset-0 rounded-xl bg-[var(--tone-bad)]"
                         />
-                        <div className="relative w-10 h-10 rounded-full bg-[var(--tone-bad)] text-white flex items-center justify-center">
+                        <div className="relative w-10 h-10 rounded-xl bg-gradient-to-b from-[#e11d48] to-[#9f1239] text-white flex items-center justify-center shadow-[0_3px_0_#6f0b27]">
                           <OctagonAlert className="w-5 h-5 stroke-[2.3]" />
                         </div>
                       </div>
                       <div className="min-w-0">
-                        <h2 className="font-display text-[14px] font-bold text-[var(--tone-bad)] leading-snug">
+                        <h2 className="font-display text-[14.5px] font-bold text-[var(--tone-bad)] leading-snug">
                           {stats.flaggedCount > 0
                             ? `Cảnh báo ${stats.criticalPortals.length} cổng rủi ro cao (${stats.flaggedCount} cổng không ổn định)`
                             : `Phát hiện ${stats.criticalPortals.length} cổng dưới ngưỡng cảnh báo 60%`}
@@ -2098,16 +2241,16 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 w-full pt-3 border-t border-[var(--tone-bad-border)]/45">
+                    <div className="flex flex-wrap items-center gap-2 w-full pt-3 border-t border-[var(--tone-bad-border)]/40">
                       {stats.criticalPortals.map((p) => (
                         <button
                           key={p.id}
                           type="button"
                           onClick={() => openPortalResult(p)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-bold border transition-all whitespace-nowrap cursor-pointer ${
                             p.flagged
-                              ? 'bg-[var(--tone-bad)] border-[var(--tone-bad)] text-white hover:brightness-110'
-                              : 'bg-[var(--surface-panel)] border-[var(--tone-bad-border)] text-[var(--tone-bad)] hover:bg-[var(--tone-bad)] hover:text-white'
+                              ? 'bg-gradient-to-b from-[#e11d48] to-[#be123c] border-[#9f1239] text-white shadow-[0_2px_0_#7c0d2c] hover:brightness-110 active:translate-y-[1px]'
+                              : 'ui-pill-btn border-[var(--tone-bad-border)] text-[var(--tone-bad)] hover:bg-[var(--tone-bad)] hover:text-white'
                           }`}
                         >
                           <span className="uppercase">{p.name}</span>
@@ -2138,9 +2281,9 @@ export default function App() {
                 {renderCheckCard()}
 
                 {history.length > 0 && (
-                  <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-                    <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3">
-                      <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
+                  <section className="ui-card rounded-2xl overflow-hidden">
+                    <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35 flex items-center justify-between gap-3">
+                      <h2 className="font-display text-[15px] font-bold text-[var(--text-primary)] tracking-[-0.015em]">
                         Vừa tra cứu gần đây
                       </h2>
                       <button
@@ -2204,8 +2347,9 @@ export default function App() {
                     title: 'Đã ghi nhận mã code',
                     message: `Tài khoản ${account} đã gửi mã ${code.toUpperCase()}.`,
                     tone: 'success',
-                    durationMs: 4200,
+                    durationMs: 4600,
                     copyText: `Tài khoản: ${account}\nMã code: ${code.toUpperCase()}`,
+                    asModal: true,
                   });
                 }}
               />
@@ -2226,42 +2370,23 @@ export default function App() {
 
             {/* Mục: LỊCH SỬ TRA CỨU */}
             {activeSection === 'history' && (
-              <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-                <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-[13px] text-[var(--text-muted)] tabular-nums">
+              <section className="ui-card rounded-2xl overflow-hidden">
+                <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-[13px] font-medium text-[var(--text-secondary)] tabular-nums">
                     {history.length === 0
                       ? 'Chưa có lượt tra cứu nào được lưu.'
                       : `Đã lưu ${history.length} lượt tra cứu gần nhất trên thiết bị này.`}
                   </p>
 
                   {history.length > 0 && (
-                    confirmClearHistory ? (
-                      <span className="inline-flex items-center gap-3 text-[12px]">
-                        <button
-                          type="button"
-                          onClick={handleClearHistory}
-                          className="font-semibold text-[var(--tone-bad)] hover:underline"
-                        >
-                          Xác nhận xóa hết
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClearHistory(false)}
-                          className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                        >
-                          Hủy
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearHistory(true)}
-                        className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors whitespace-nowrap"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa lịch sử</span>
-                      </button>
-                    )
+                    <button
+                      type="button"
+                      onClick={() => void handleClearHistory()}
+                      className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa lịch sử</span>
+                    </button>
                   )}
                 </div>
 
@@ -2277,7 +2402,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setActiveSection('check')}
-                      className="mt-5 px-4 py-2 rounded-lg text-[13px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)]"
+                      className="ac-btn-gold-3d mt-5 px-5 py-2.5 rounded-xl text-[13px] font-semibold"
                     >
                       Đi tới kiểm tra cổng
                     </button>
@@ -2332,7 +2457,7 @@ export default function App() {
             {activeSection === 'settings' && (
               <div className="space-y-6 max-w-4xl">
                 {userRole === 'owner' ? (
-                  <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl px-5 sm:px-6 py-4 space-y-3">
+                  <section className="ui-card rounded-2xl px-5 sm:px-6 py-5 space-y-3.5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-start gap-3">
                         <Layers className="w-4 h-4 text-[var(--accent-gold)] mt-0.5 shrink-0" />
@@ -2371,7 +2496,7 @@ export default function App() {
                           clearWorkspaceData();
                           setSelectedWorkspaceId(nextId);
                         }}
-                        className="flex-1 min-w-0 h-10 px-3 rounded-lg text-[13px] bg-[var(--surface-canvas)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-gold)]"
+                        className="ac-input-3d flex-1 min-w-0 h-10 px-3.5 rounded-xl text-[13px] text-[var(--text-primary)]"
                       >
                         <option value="owner">Quản trị (Admin — riêng)</option>
                         {editableShareTokens.map((t) => {
@@ -2397,7 +2522,7 @@ export default function App() {
                     )}
                   </section>
                 ) : (
-                  <div className="rounded-xl border border-[var(--accent-gold)]/35 bg-[var(--surface-panel)] px-5 py-3.5 text-[12.5px] text-[var(--text-secondary)]">
+                  <div className="ui-card rounded-2xl border-[var(--accent-gold)]/40 px-5 py-4 text-[12.5px] text-[var(--text-secondary)]">
                     Cấu hình riêng cho token này{tokenLabel ? ` (${tokenLabel})` : ''} — banner, domain, danh sách cổng và kịch bản Check tài khoản hoàn toàn tách biệt, không ảnh hưởng tới Admin hoặc token khác.
                   </div>
                 )}
@@ -2477,7 +2602,7 @@ export default function App() {
                 />
 
                 {/* Chế độ hiển thị khi Live / chia sẻ màn hình */}
-                <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl divide-y divide-[var(--border-hairline)]">
+                <section className="ui-card rounded-2xl divide-y divide-[var(--border-hairline)] overflow-hidden">
                   <div className="px-5 sm:px-6 py-4 flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
                       <Grid3x3 className="w-4 h-4 text-[var(--accent-gold)] mt-1 shrink-0" />
@@ -2713,7 +2838,7 @@ export default function App() {
                   </div>
                 </section>
 
-                <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl divide-y divide-[var(--border-hairline)]">
+                <section className="ui-card rounded-2xl divide-y divide-[var(--border-hairline)] overflow-hidden">
                   <div className="px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
@@ -2844,6 +2969,10 @@ export default function App() {
                       config={linkGuard}
                       sessionToken={sessionToken}
                       onChange={setLinkGuard}
+                      onTokensCreated={() => {
+                        setTokensRefreshKey((k) => k + 1);
+                        void fetchOwnerTokens(sessionToken);
+                      }}
                       onUnauthorized={() => {
                         void handleLogout('Phiên Chủ sở hữu đã hết hạn. Vui lòng đăng nhập lại.');
                       }}
@@ -2852,6 +2981,7 @@ export default function App() {
                     <ShareTokenManager
                       sessionToken={sessionToken}
                       linkGuard={linkGuard}
+                      refreshKey={tokensRefreshKey}
                       onUnauthorized={() => {
                         void handleLogout('Phiên Chủ sở hữu đã hết hạn. Vui lòng đăng nhập lại.');
                       }}
@@ -2861,7 +2991,7 @@ export default function App() {
                 )}
 
                 {/* Bảo mật phiên truy cập */}
-                <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl divide-y divide-[var(--border-hairline)]">
+                <section className="ui-card rounded-2xl divide-y divide-[var(--border-hairline)] overflow-hidden">
                   <div className="px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-start gap-3">
                       <Lock className="w-4 h-4 text-[var(--accent-gold)] mt-1 shrink-0" />
@@ -2940,7 +3070,7 @@ export default function App() {
                 </section>
 
                 {/* Tải dữ liệu */}
-                <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <section className="ui-card rounded-2xl px-5 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
                       Tải xuống danh sách cổng
@@ -2969,7 +3099,8 @@ export default function App() {
               <span>Tra Cứu Cổng © 2026</span>
               <span>Cập nhật trực tiếp theo trạng thái máy chủ các cổng.</span>
             </footer>
-          </motion.main>
+            </motion.main>
+          </AnimatePresence>
         </div>
 
         {/* Màn hình loading chuyên nghiệp 1–4s khi tra cứu mã cổng */}
@@ -2995,9 +3126,6 @@ export default function App() {
         )}
 
         {renderLiveShield()}
-
-        {/* Hệ thống thông báo nổi chuyên nghiệp góc trên bên phải */}
-        <NotificationStack items={notifications} onDismiss={dismissNotification} />
       </div>
     </MotionConfig>
     </LogoVisibilityProvider>

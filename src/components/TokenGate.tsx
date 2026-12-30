@@ -240,7 +240,7 @@ export const TokenGate: React.FC<TokenGateProps> = ({
           initial={{ opacity: 0, y: 20, scale: 0.975 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-[460px] mx-auto bg-[var(--surface-panel)]/92 backdrop-blur-xl border border-[var(--border-hairline)] rounded-2xl overflow-hidden shadow-[0_24px_64px_-24px_rgba(0,0,0,0.45)]"
+          className="ui-modal-3d relative w-full max-w-[460px] mx-auto bg-[var(--surface-panel)]/94 backdrop-blur-xl rounded-2xl overflow-hidden"
         >
           {/* Vệt sáng mảnh ở viền trên */}
           <div

@@ -136,16 +136,16 @@ export const NodeNetworkBackdrop: React.FC<NodeNetworkBackdropProps> = ({ theme 
           const dist = Math.hypot(dx, dy);
           if (dist < maxDist) {
             edgeCandidates.push([i, j]);
-            const alpha = (1 - dist / maxDist) * (isDark ? 0.3 : 0.24);
+            const alpha = (1 - dist / maxDist) * (isDark ? 0.34 : 0.2);
             ctx.strokeStyle =
               a.hue === 'gold' && b.hue === 'gold'
                 ? isDark
-                  ? `rgba(217, 179, 108, ${alpha})`
-                  : `rgba(176, 128, 32, ${alpha})`
+                  ? `rgba(240, 185, 73, ${alpha * 1.15})`
+                  : `rgba(180, 105, 14, ${alpha})`
                 : isDark
-                  ? `rgba(104, 211, 145, ${alpha})`
-                  : `rgba(34, 139, 78, ${alpha})`;
-            ctx.lineWidth = 1;
+                  ? `rgba(16, 185, 129, ${alpha})`
+                  : `rgba(5, 150, 105, ${alpha})`;
+            ctx.lineWidth = 1.1;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
@@ -158,11 +158,11 @@ export const NodeNetworkBackdrop: React.FC<NodeNetworkBackdropProps> = ({ theme 
           const pdy = pointer.y - a.y;
           const pdist = Math.hypot(pdx, pdy);
           if (pdist < pointerDist) {
-            const alpha = (1 - pdist / pointerDist) * (isDark ? 0.45 : 0.34);
+            const alpha = (1 - pdist / pointerDist) * (isDark ? 0.52 : 0.36);
             ctx.strokeStyle = isDark
-              ? `rgba(104, 211, 145, ${alpha})`
-              : `rgba(22, 130, 68, ${alpha})`;
-            ctx.lineWidth = 1.2;
+              ? `rgba(240, 185, 73, ${alpha})`
+              : `rgba(180, 105, 14, ${alpha})`;
+            ctx.lineWidth = 1.25;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(pointer.x, pointer.y);

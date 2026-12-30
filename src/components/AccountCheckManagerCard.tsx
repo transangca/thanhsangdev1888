@@ -16,6 +16,7 @@ import {
   formatVietnameseDateTime,
 } from '../data/portals';
 import { parseAccountList } from './AccountCheck';
+import { confirmSweetAlert } from '../utils/swal';
 
 interface AccountCheckManagerCardProps {
   config: AccountCheckConfig | null;
@@ -73,7 +74,6 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
   const [rules, setRules] = useState<AccountCheckRule[]>(effective.rules);
 
   const [saving, setSaving] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -92,7 +92,6 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
 
   useEffect(() => {
     setError(null);
-    setConfirmReset(false);
   }, [workspaceTokenId]);
 
   const buildHeaders = (json = false): Record<string, string> => {
@@ -222,7 +221,6 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
         return;
       }
       onChange(null);
-      setConfirmReset(false);
       onNotify('Đã đặt lại cấu hình Check tài khoản về mặc định.');
     } catch {
       setError('Lỗi kết nối máy chủ khi đặt lại cấu hình.');
@@ -232,8 +230,8 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
   };
 
   return (
-    <section className="bg-[var(--surface-panel)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-start justify-between gap-3">
+    <section className="ui-card rounded-2xl overflow-hidden">
+      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]/35 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <UserCheck className="w-4 h-4 text-[var(--accent-gold)] mt-1 shrink-0" />
           <div>
@@ -585,35 +583,27 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
           </div>
 
           <div className="flex items-center gap-2">
-            {config &&
-              (confirmReset ? (
-                <span className="inline-flex items-center gap-2 text-[12px]">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleReset()}
-                    className="font-semibold text-[var(--tone-bad)] hover:underline whitespace-nowrap"
-                  >
-                    Xác nhận đặt lại
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    Hủy
-                  </button>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Đặt lại mặc định</span>
-                </button>
-              ))}
+            {config && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  void confirmSweetAlert({
+                    title: 'Đặt lại cấu hình Check tài khoản?',
+                    text: 'Toàn bộ quy tắc tùy chỉnh của không gian này sẽ về mặc định.',
+                    confirmText: 'Đặt lại mặc định',
+                    cancelText: 'Hủy',
+                    tone: 'danger',
+                  }).then((ok) => {
+                    if (ok) void handleReset();
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--tone-bad)] hover:bg-[var(--tone-bad-soft)] transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Đặt lại mặc định</span>
+              </button>
+            )}
 
             <button
               type="submit"

@@ -179,7 +179,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.97, y: 8 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className={`w-full max-w-[540px] bg-[var(--surface-panel)] border rounded-xl overflow-hidden max-h-[92vh] flex flex-col ${
+              className={`ui-modal-3d w-full max-w-[540px] bg-[var(--surface-panel)] border rounded-2xl overflow-hidden max-h-[92vh] flex flex-col ${
                 isCritical ? 'border-[var(--tone-bad-border)]' : 'border-[var(--border-hairline)]'
               }`}
               onClick={(e) => e.stopPropagation()}
@@ -397,11 +397,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               </div>
 
               {/* Chân hộp thoại */}
-              <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-[var(--border-hairline)]">
+              <div className="flex items-center justify-between gap-3 px-6 py-4 bg-[var(--surface-recessed)] border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={handleCopySummary}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+                  className="ui-pill-btn inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[13px] font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] cursor-pointer"
                 >
                   {copied ? (
                     <Check className="w-4 h-4 text-[var(--tone-good)]" />
@@ -414,7 +414,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-5 py-2 rounded-lg text-[13px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 transition-[filter] duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
+                  className="ac-btn-gold-3d px-5 py-2 rounded-xl text-[13px] font-bold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] cursor-pointer"
                 >
                   Đóng kết quả
                 </button>
