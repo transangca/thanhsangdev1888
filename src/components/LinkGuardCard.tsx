@@ -13,6 +13,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { LinkGuardConfig, formatVietnameseDateTime } from '../data/portals';
+import { BouncingDots } from './BouncingDots';
 import type { TokenScope } from './TokenGate';
 import type { ShareTokenItem } from './ShareTokenManager';
 
@@ -138,7 +139,9 @@ export const LinkGuardCard: React.FC<LinkGuardCardProps> = ({
     return headers;
   };
 
-  const baseOrigin = (shareBaseUrl.trim() || window.location.origin).replace(/\/+$/, '');
+  const safeOrigin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const baseOrigin = (shareBaseUrl.trim() || safeOrigin).replace(/\/+$/, '');
   const activeSlug = entrySlug.trim().toLowerCase();
   const secretEntryUrl = activeSlug ? `${baseOrigin}/g/${activeSlug}` : '';
 
@@ -502,7 +505,16 @@ export const LinkGuardCard: React.FC<LinkGuardCardProps> = ({
             className="ac-btn-gold-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-semibold disabled:opacity-60 whitespace-nowrap"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'Đang lưu...' : 'Lưu bảo vệ đường dẫn'}</span>
+            <span className="inline-flex items-center">
+              {saving ? (
+                <>
+                  <span>Đang lưu</span>
+                  <BouncingDots size="xs" tone="current" />
+                </>
+              ) : (
+                'Lưu bảo vệ đường dẫn'
+              )}
+            </span>
           </button>
         </div>
       </form>
@@ -634,12 +646,17 @@ export const LinkGuardCard: React.FC<LinkGuardCardProps> = ({
                 className="ac-btn-gold-3d flex-1 h-10 px-3.5 rounded-xl text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-55 whitespace-nowrap"
               >
                 <Sparkles className={`w-3.5 h-3.5 shrink-0 ${bulkCreating ? 'animate-pulse' : ''}`} />
-                <span>
-                  {bulkCreating
-                    ? 'Đang tạo...'
-                    : parsedBulk.names.length > 0
-                      ? `Tạo ${parsedBulk.names.length} link`
-                      : 'Tạo hàng loạt'}
+                <span className="inline-flex items-center">
+                  {bulkCreating ? (
+                    <>
+                      <span>Đang tạo</span>
+                      <BouncingDots size="xs" tone="current" />
+                    </>
+                  ) : parsedBulk.names.length > 0 ? (
+                    `Tạo ${parsedBulk.names.length} link`
+                  ) : (
+                    'Tạo hàng loạt'
+                  )}
                 </span>
               </button>
             </div>

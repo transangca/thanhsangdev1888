@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { PromoBannerConfig, formatVietnameseDateTime } from '../data/portals';
 import { confirmSweetAlert } from '../utils/swal';
+import { BouncingDots } from './BouncingDots';
 
 interface PromoBannerCardProps {
   config: PromoBannerConfig | null;
@@ -443,7 +444,16 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter] whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Đang lưu...' : 'Lưu banner'}</span>
+              <span className="inline-flex items-center">
+                {saving ? (
+                  <>
+                    <span>Đang lưu</span>
+                    <BouncingDots size="xs" tone="current" />
+                  </>
+                ) : (
+                  'Lưu banner'
+                )}
+              </span>
             </button>
           </div>
         </div>

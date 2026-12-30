@@ -1,4 +1,5 @@
-import Swal, { SweetAlertIcon } from 'sweetalert2';
+import Swal from 'sweetalert2';
+import type { SweetAlertIcon } from 'sweetalert2';
 
 export type ToastTone = 'success' | 'warning' | 'danger' | 'info';
 
@@ -69,28 +70,52 @@ async function copyToClipboardSafe(text: string): Promise<boolean> {
   }
 }
 
-const ToastMixin = Swal.mixin({
-  toast: true,
-  position: 'top-end',
-  showConfirmButton: false,
-  showCloseButton: true,
-  timerProgressBar: true,
-  buttonsStyling: false,
-  customClass: {
-    container: 'app-swal-toast-container',
-    popup: 'app-swal-popup app-swal-toast',
-    icon: 'app-swal-icon',
-    title: 'app-swal-title',
-    htmlContainer: 'app-swal-text',
-    closeButton: 'app-swal-close',
-    timerProgressBar: 'app-swal-progress',
-    actions: 'app-swal-actions',
-  },
-  didOpen: (toast) => {
-    toast.addEventListener('mouseenter', Swal.stopTimer);
-    toast.addEventListener('mouseleave', Swal.resumeTimer);
-  },
-});
+function getSwal(): typeof Swal | null {
+  const candidate = Swal as unknown as { fire?: unknown; mixin?: unknown; default?: typeof Swal };
+  if (candidate && typeof candidate.fire === 'function' && typeof candidate.mixin === 'function') {
+    return Swal;
+  }
+  if (
+    candidate?.default &&
+    typeof candidate.default.fire === 'function' &&
+    typeof candidate.default.mixin === 'function'
+  ) {
+    return candidate.default;
+  }
+  return null;
+}
+
+let cachedToastMixin: typeof Swal | null = null;
+
+function getToastMixin(): typeof Swal | null {
+  const lib = getSwal();
+  if (!lib) return null;
+  if (!cachedToastMixin) {
+    cachedToastMixin = lib.mixin({
+      toast: true,
+      position: 'top-end',
+      showConfirmButton: false,
+      showCloseButton: true,
+      timerProgressBar: true,
+      buttonsStyling: false,
+      customClass: {
+        container: 'app-swal-toast-container',
+        popup: 'app-swal-popup app-swal-toast',
+        icon: 'app-swal-icon',
+        title: 'app-swal-title',
+        htmlContainer: 'app-swal-text',
+        closeButton: 'app-swal-close',
+        timerProgressBar: 'app-swal-progress',
+        actions: 'app-swal-actions',
+      },
+      didOpen: (toast) => {
+        if (lib.stopTimer) toast.addEventListener('mouseenter', lib.stopTimer);
+        if (lib.resumeTimer) toast.addEventListener('mouseleave', lib.resumeTimer);
+      },
+    });
+  }
+  return cachedToastMixin;
+}
 
 function inferNotification(input: string | NotificationInput): NotificationInput {
   if (typeof input !== 'string') return input;
@@ -164,7 +189,7 @@ function appendSafeMeta(container: HTMLElement | null, payload: NotificationInpu
       actBtn.textContent = payload.action.label;
       actBtn.addEventListener('click', () => {
         payload.action?.onClick();
-        Swal.close();
+        getSwal()?.close();
       });
       bar.appendChild(actBtn);
     }
@@ -174,7 +199,9 @@ function appendSafeMeta(container: HTMLElement | null, payload: NotificationInpu
 }
 
 export function fireQuickCopyToast(ok: boolean): void {
-  void ToastMixin.fire({
+  const toastMixin = getToastMixin();
+  if (!toastMixin) return;
+  void toastMixin.fire({
     icon: ok ? 'success' : 'error',
     titleText: ok ? 'Đã sao chép vào bộ nhớ tạm' : 'Không thể sao chép tự động',
     timer: 2200,
@@ -190,69 +217,75 @@ export function fireQuickCopyToast(ok: boolean): void {
 }
 
 export function fireSweetAlert(input: string | NotificationInput): void {
+  const lib = getSwal();
+  if (!lib) return;
   const payload = inferNotification(input);
   const tone: ToastTone = payload.tone ?? 'info';
   const icon = mapToneToIcon(tone);
   const timer = payload.durationMs ?? (payload.asModal ? (tone === 'danger' ? 7000 : 5600) : 4400);
 
   if (payload.asModal) {
-    void Swal.fire({
-      icon,
-      titleText: payload.title,
-      text: payload.message || undefined,
-      heightAuto: false,
-      backdrop: true,
-      showCloseButton: true,
-      showConfirmButton: true,
-      confirmButtonText: payload.action ? payload.action.label : 'Đóng',
-      showDenyButton: Boolean(payload.copyText),
-      denyButtonText: 'Sao chép',
-      showCancelButton: Boolean(payload.action),
-      cancelButtonText: 'Đóng',
-      buttonsStyling: false,
-      timer,
-      timerProgressBar: true,
-      reverseButtons: true,
-      customClass: {
-        container: 'app-swal-container',
-        popup: `app-swal-popup app-swal-modal app-swal-tone--${tone}`,
-        icon: 'app-swal-icon',
-        title: 'app-swal-title',
-        htmlContainer: 'app-swal-text',
-        actions: 'app-swal-actions',
-        confirmButton: 'app-swal-btn app-swal-btn--confirm',
-        denyButton: 'app-swal-btn app-swal-btn--deny',
-        cancelButton: 'app-swal-btn app-swal-btn--cancel',
-        closeButton: 'app-swal-close',
-        timerProgressBar: 'app-swal-progress',
-      },
-      didOpen: (popup) => {
-        popup.addEventListener('mouseenter', Swal.stopTimer);
-        popup.addEventListener('mouseleave', Swal.resumeTimer);
-        const content = popup.querySelector('.swal2-html-container') as HTMLElement | null;
-        if (content && (payload.meta || payload.country)) {
-          content.style.display = 'block';
-          appendSafeMeta(content, payload, false);
-        } else if (payload.meta || payload.country) {
-          const titleEl = popup.querySelector('.swal2-title');
-          const holder = document.createElement('div');
-          holder.className = 'swal2-html-container app-swal-text';
-          holder.style.display = 'block';
-          appendSafeMeta(holder, payload, false);
-          titleEl?.insertAdjacentElement('afterend', holder);
+    void lib
+      .fire({
+        icon,
+        titleText: payload.title,
+        text: payload.message || undefined,
+        heightAuto: false,
+        backdrop: true,
+        showCloseButton: true,
+        showConfirmButton: true,
+        confirmButtonText: payload.action ? payload.action.label : 'Đóng',
+        showDenyButton: Boolean(payload.copyText),
+        denyButtonText: 'Sao chép',
+        showCancelButton: Boolean(payload.action),
+        cancelButtonText: 'Đóng',
+        buttonsStyling: false,
+        timer,
+        timerProgressBar: true,
+        reverseButtons: true,
+        customClass: {
+          container: 'app-swal-container',
+          popup: `app-swal-popup app-swal-modal app-swal-tone--${tone}`,
+          icon: 'app-swal-icon',
+          title: 'app-swal-title',
+          htmlContainer: 'app-swal-text',
+          actions: 'app-swal-actions',
+          confirmButton: 'app-swal-btn app-swal-btn--confirm',
+          denyButton: 'app-swal-btn app-swal-btn--deny',
+          cancelButton: 'app-swal-btn app-swal-btn--cancel',
+          closeButton: 'app-swal-close',
+          timerProgressBar: 'app-swal-progress',
+        },
+        didOpen: (popup) => {
+          if (lib.stopTimer) popup.addEventListener('mouseenter', lib.stopTimer);
+          if (lib.resumeTimer) popup.addEventListener('mouseleave', lib.resumeTimer);
+          const content = popup.querySelector('.swal2-html-container') as HTMLElement | null;
+          if (content && (payload.meta || payload.country)) {
+            content.style.display = 'block';
+            appendSafeMeta(content, payload, false);
+          } else if (payload.meta || payload.country) {
+            const titleEl = popup.querySelector('.swal2-title');
+            const holder = document.createElement('div');
+            holder.className = 'swal2-html-container app-swal-text';
+            holder.style.display = 'block';
+            appendSafeMeta(holder, payload, false);
+            titleEl?.insertAdjacentElement('afterend', holder);
+          }
+        },
+      })
+      .then((result) => {
+        if (result.isConfirmed && payload.action) {
+          payload.action.onClick();
+        } else if (result.isDenied && payload.copyText) {
+          void copyToClipboardSafe(payload.copyText).then(fireQuickCopyToast);
         }
-      },
-    }).then((result) => {
-      if (result.isConfirmed && payload.action) {
-        payload.action.onClick();
-      } else if (result.isDenied && payload.copyText) {
-        void copyToClipboardSafe(payload.copyText).then(fireQuickCopyToast);
-      }
-    });
+      });
     return;
   }
 
-  void ToastMixin.fire({
+  const toastMixin = getToastMixin();
+  if (!toastMixin) return;
+  void toastMixin.fire({
     icon,
     titleText: payload.title,
     text: payload.message || undefined,
@@ -267,8 +300,8 @@ export function fireSweetAlert(input: string | NotificationInput): void {
       timerProgressBar: 'app-swal-progress',
     },
     didOpen: (toast) => {
-      toast.addEventListener('mouseenter', Swal.stopTimer);
-      toast.addEventListener('mouseleave', Swal.resumeTimer);
+      if (lib.stopTimer) toast.addEventListener('mouseenter', lib.stopTimer);
+      if (lib.resumeTimer) toast.addEventListener('mouseleave', lib.resumeTimer);
       let content = toast.querySelector('.swal2-html-container') as HTMLElement | null;
       if (payload.meta || payload.country || payload.copyText || payload.action) {
         if (!content) {
@@ -285,8 +318,10 @@ export function fireSweetAlert(input: string | NotificationInput): void {
 }
 
 export async function confirmSweetAlert(options: ConfirmSweetAlertOptions): Promise<boolean> {
+  const lib = getSwal();
+  if (!lib) return false;
   const tone = options.tone ?? 'danger';
-  const result = await Swal.fire({
+  const result = await lib.fire({
     icon: tone === 'danger' ? 'warning' : tone,
     titleText: options.title,
     text: options.text,

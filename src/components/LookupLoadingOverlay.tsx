@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, AlertCircle, OctagonAlert, X } from 'lucide-react';
 import { CountryFlag } from './CountryFlag';
+import { BouncingDots } from './BouncingDots';
 import type { PortalRating } from '../data/portals';
 
 export interface LookupJob {
@@ -35,10 +36,6 @@ const ACCOUNT_STEP_LABELS = [
   'Đối chiếu trạng thái tài khoản',
   'Tổng hợp thông báo kết quả',
 ];
-
-const DIAL_RADIUS = 46;
-const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
-const TICK_ANGLES = Array.from({ length: 24 }, (_, idx) => idx * 15);
 
 export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
   job,
@@ -131,17 +128,6 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
           ? 'mid'
           : 'good';
 
-  const arcStroke =
-    stage === 'done'
-      ? outcomeTone === 'bad'
-        ? 'var(--tone-bad)'
-        : outcomeTone === 'mid'
-          ? 'var(--accent-gold)'
-          : 'var(--tone-good)'
-      : 'url(#lookupArcGrad)';
-
-  const dashOffset = DIAL_CIRCUMFERENCE * (1 - progress / 100);
-
   return (
     <AnimatePresence>
       {job && (
@@ -180,16 +166,19 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
                   </motion.span>
                 )}
                 <div className="min-w-0">
-                  <p className="text-[11.5px] font-medium text-[var(--text-muted)]">
-                    {stage === 'scanning'
-                      ? isAccountMode
-                        ? 'Đang kiểm tra tài khoản'
-                        : 'Đang kiểm tra hồ sơ'
-                      : isAccountMode
-                        ? 'Hoàn tất kiểm tra'
-                        : job.found
-                          ? 'Hoàn tất tra cứu'
-                          : 'Không có trong danh sách'}
+                  <p className="text-[11.5px] font-medium text-[var(--text-muted)] flex items-center">
+                    <span>
+                      {stage === 'scanning'
+                        ? isAccountMode
+                          ? 'Đang kiểm tra tài khoản'
+                          : 'Đang kiểm tra hồ sơ'
+                        : isAccountMode
+                          ? 'Hoàn tất kiểm tra'
+                          : job.found
+                            ? 'Hoàn tất tra cứu'
+                            : 'Không có trong danh sách'}
+                    </span>
+                    {stage === 'scanning' && <BouncingDots size="xs" />}
                   </p>
                   <h3 className="font-display text-[17px] font-bold tracking-tight text-[var(--accent-gold)] uppercase truncate leading-tight">
                     {job.label}
@@ -209,159 +198,89 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
               )}
             </div>
 
-            {/* Vùng trung tâm: Vòng đồng hồ SVG đa lớp + phần trăm */}
-            <div className="px-6 pt-6 pb-5 space-y-6">
+            {/* Vùng trung tâm: Logo GIF động "TRA CỨU CỔNG" + trạng thái tiến độ */}
+            <div className="px-6 pt-5 pb-5 space-y-5">
               <div className="flex flex-col items-center text-center">
-                <div className="relative w-32 h-32 flex items-center justify-center">
-                  {/* Vòng sáng nhẹ lan ra khi hoàn tất */}
-                  {stage === 'done' && (
-                    <span
-                      aria-hidden="true"
-                      className={`lookup-ring-burst absolute inset-3 rounded-full border-2 pointer-events-none ${
-                        outcomeTone === 'bad'
-                          ? 'border-[var(--tone-bad)]'
-                          : outcomeTone === 'mid'
-                            ? 'border-[var(--accent-gold)]'
-                            : 'border-[var(--tone-good)]'
-                      }`}
-                    />
-                  )}
-
-                  {/* SVG đồng hồ tiến độ chính xác */}
-                  <svg
-                    viewBox="0 0 120 120"
-                    className="w-full h-full overflow-visible"
+                <div className="relative w-full py-4 px-3 rounded-xl bg-[var(--surface-recessed)] border border-[var(--border-hairline)] overflow-hidden flex items-center justify-center min-h-[112px]">
+                  {/* Hào quang vàng rất nhẹ phía sau logo */}
+                  <div
                     aria-hidden="true"
-                  >
-                    <defs>
-                      <linearGradient id="lookupArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="var(--accent-gold)" />
-                        <stop offset="100%" stopColor="var(--tone-good)" />
-                      </linearGradient>
-                    </defs>
+                    className={`pointer-events-none absolute inset-0 transition-opacity duration-300 ${
+                      stage === 'done'
+                        ? outcomeTone === 'bad'
+                          ? 'bg-[radial-gradient(ellipse_60%_75%_at_50%_50%,rgba(225,29,72,0.16),transparent_72%)]'
+                          : outcomeTone === 'mid'
+                            ? 'bg-[radial-gradient(ellipse_60%_75%_at_50%_50%,rgba(240,185,73,0.18),transparent_72%)]'
+                            : 'bg-[radial-gradient(ellipse_60%_75%_at_50%_50%,rgba(16,185,129,0.18),transparent_72%)]'
+                        : 'bg-[radial-gradient(ellipse_62%_75%_at_50%_50%,rgba(240,185,73,0.18),transparent_72%)]'
+                    }`}
+                  />
 
-                    {/* Vạch chia nhỏ xung quanh */}
-                    <g opacity="0.32">
-                      {TICK_ANGLES.map((angle) => {
-                        const isMajor = angle % 90 === 0;
-                        return (
-                          <line
-                            key={angle}
-                            x1="60"
-                            y1={isMajor ? 2 : 5}
-                            x2="60"
-                            y2={isMajor ? 8 : 8.5}
-                            stroke="var(--text-muted)"
-                            strokeWidth={isMajor ? 1.6 : 1}
-                            strokeLinecap="round"
-                            transform={`rotate(${angle} 60 60)`}
-                          />
-                        );
-                      })}
-                    </g>
-
-                    {/* Vòng nét đứt xoay chậm bên trong */}
-                    {stage === 'scanning' && (
-                      <circle
-                        cx="60"
-                        cy="60"
-                        r="36"
-                        fill="none"
-                        stroke="var(--accent-gold)"
-                        strokeOpacity="0.28"
-                        strokeWidth="1.25"
-                        strokeDasharray="4 6"
-                        className="lookup-dial-spin-rev"
-                        style={{ transformOrigin: '60px 60px' }}
-                      />
-                    )}
-
-                    {/* Rãnh nền */}
-                    <circle
-                      cx="60"
-                      cy="60"
-                      r={DIAL_RADIUS}
-                      fill="none"
-                      stroke="var(--surface-subtle)"
-                      strokeWidth="5"
-                    />
-
-                    {/* Cung tiến độ mượt */}
-                    <circle
-                      cx="60"
-                      cy="60"
-                      r={DIAL_RADIUS}
-                      fill="none"
-                      stroke={arcStroke}
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                      strokeDasharray={DIAL_CIRCUMFERENCE}
-                      strokeDashoffset={dashOffset}
-                      transform="rotate(-90 60 60)"
-                      style={{ transition: 'stroke-dashoffset 80ms linear, stroke 200ms ease' }}
-                    />
-
-                    {/* Điểm sáng quay dẫn đầu khi đang tra cứu */}
-                    {stage === 'scanning' && (
-                      <circle
-                        cx="60"
-                        cy={60 - DIAL_RADIUS}
-                        r="2.6"
-                        fill="var(--accent-gold)"
-                        className="lookup-dial-spin"
-                        style={{ transformOrigin: '60px 60px' }}
-                      />
-                    )}
-                  </svg>
-
-                  {/* Con số phần trăm / biểu tượng kết thúc ở tâm */}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <AnimatePresence mode="wait">
-                      {stage === 'scanning' ? (
-                        <motion.div
-                          key="pct"
-                          initial={{ opacity: 0, scale: 0.92 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.85 }}
-                          transition={{ duration: 0.16 }}
-                          className="flex flex-col items-center leading-none"
-                        >
-                          <span className="font-mono-num text-[26px] font-bold text-[var(--text-primary)] tracking-tight">
-                            {progress}
-                            <span className="text-[13px] font-semibold text-[var(--accent-gold)] ml-0.5">
-                              %
-                            </span>
-                          </span>
-                          <span className="mt-1 font-mono-num text-[11px] text-[var(--text-muted)]">
-                            {elapsedSec}s
-                          </span>
-                        </motion.div>
-                      ) : !job.found ? (
-                        <motion.div
-                          key="not-found"
-                          initial={{ scale: 0.65, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={{ type: 'spring', stiffness: 360, damping: 20 }}
-                          className="w-14 h-14 rounded-full bg-[var(--tone-bad-soft)] border border-[var(--tone-bad-border)] flex items-center justify-center text-[var(--tone-bad)]"
-                        >
+                  <AnimatePresence mode="wait">
+                    {stage === 'scanning' ? (
+                      <motion.div
+                        key="gif-logo"
+                        initial={{ opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.92 }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        className="relative z-10 flex flex-col items-center gap-2"
+                      >
+                        <img
+                          src="/assets/tra-cuu-cong-loading.gif"
+                          alt="Tra Cứu Cổng"
+                          className="w-full max-w-[290px] h-auto object-contain select-none pointer-events-none drop-shadow-[0_6px_18px_rgba(240,185,73,0.22)]"
+                        />
+                      </motion.div>
+                    ) : !job.found ? (
+                      <motion.div
+                        key="not-found"
+                        initial={{ scale: 0.7, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+                        className="relative z-10 flex flex-col items-center gap-2"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="lookup-ring-burst absolute top-0 w-14 h-14 rounded-full border-2 border-[var(--tone-bad)] pointer-events-none"
+                        />
+                        <div className="w-14 h-14 rounded-full bg-[var(--tone-bad-soft)] border border-[var(--tone-bad-border)] flex items-center justify-center text-[var(--tone-bad)]">
                           <AlertCircle className="w-7 h-7 stroke-[2.2]" />
-                        </motion.div>
-                      ) : isRiskOutcome ? (
-                        <motion.div
-                          key="risk"
-                          initial={{ scale: 0.65, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={{ type: 'spring', stiffness: 360, damping: 20 }}
-                          className="w-14 h-14 rounded-full bg-[var(--tone-bad-soft)] border border-[var(--tone-bad-border)] flex items-center justify-center text-[var(--tone-bad)]"
-                        >
+                        </div>
+                      </motion.div>
+                    ) : isRiskOutcome ? (
+                      <motion.div
+                        key="risk"
+                        initial={{ scale: 0.7, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+                        className="relative z-10 flex flex-col items-center gap-2"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="lookup-ring-burst absolute top-0 w-14 h-14 rounded-full border-2 border-[var(--tone-bad)] pointer-events-none"
+                        />
+                        <div className="w-14 h-14 rounded-full bg-[var(--tone-bad-soft)] border border-[var(--tone-bad-border)] flex items-center justify-center text-[var(--tone-bad)]">
                           <OctagonAlert className="w-7 h-7 stroke-[2.2]" />
-                        </motion.div>
-                      ) : (
-                        <motion.div
-                          key="ok"
-                          initial={{ scale: 0.65, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="ok"
+                        initial={{ scale: 0.7, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+                        className="relative z-10 flex flex-col items-center gap-2"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`lookup-ring-burst absolute top-0 w-14 h-14 rounded-full border-2 pointer-events-none ${
+                            outcomeTone === 'mid'
+                              ? 'border-[var(--accent-gold)]'
+                              : 'border-[var(--tone-good)]'
+                          }`}
+                        />
+                        <div
                           className={`w-14 h-14 rounded-full border flex items-center justify-center ${
                             outcomeTone === 'mid'
                               ? 'bg-[var(--tone-mid-soft)] border-[var(--accent-gold)]/40 text-[var(--accent-gold)]'
@@ -379,38 +298,57 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
                           >
                             <path d="M6 14.5l5.5 5.5L22 9" className="lookup-check-draw" />
                           </svg>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
 
-                {/* Dòng tóm tắt trạng thái ngay dưới đồng hồ */}
-                <p
-                  className={`mt-3 text-[13px] font-semibold ${
-                    stage === 'done'
-                      ? outcomeTone === 'bad'
-                        ? 'text-[var(--tone-bad)]'
-                        : outcomeTone === 'mid'
-                          ? 'text-[var(--accent-gold)]'
-                          : 'text-[var(--tone-good)]'
-                      : 'text-[var(--text-primary)]'
-                  }`}
-                >
-                  {stage === 'done'
-                    ? isAccountMode
-                      ? job.outcomeText || 'Đã hoàn tất kiểm tra · Đang mở thông báo…'
-                      : !job.found
-                        ? 'Không tìm thấy mã cổng phù hợp'
-                        : job.flagged
-                          ? 'Phát hiện cảnh báo rủi ro · Đang mở hồ sơ…'
-                          : job.rating && job.rate
-                            ? `Mức ${job.rating} (${job.rate}) · Đang mở chi tiết…`
-                            : 'Đã đối chiếu xong · Đang mở chi tiết…'
-                    : stepLabels[Math.min(activeStep, stepLabels.length - 1)]}
-                </p>
+                {/* Dòng trạng thái + phần trăm & thời gian */}
+                <div className="mt-3.5 w-full flex items-center justify-between gap-3">
+                  <p
+                    className={`text-[13px] font-semibold text-left truncate flex items-center ${
+                      stage === 'done'
+                        ? outcomeTone === 'bad'
+                          ? 'text-[var(--tone-bad)]'
+                          : outcomeTone === 'mid'
+                            ? 'text-[var(--accent-gold)]'
+                            : 'text-[var(--tone-good)]'
+                        : 'text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="truncate">
+                      {stage === 'done'
+                        ? isAccountMode
+                          ? (job.outcomeText || 'Đã hoàn tất kiểm tra · Đang mở thông báo').replace(/…$/, '')
+                          : !job.found
+                            ? 'Không tìm thấy mã cổng phù hợp'
+                            : job.flagged
+                              ? 'Phát hiện cảnh báo rủi ro · Đang mở hồ sơ'
+                              : job.rating && job.rate
+                                ? `Mức ${job.rating} (${job.rate}) · Đang mở chi tiết`
+                                : 'Đã đối chiếu xong · Đang mở chi tiết'
+                        : stepLabels[Math.min(activeStep, stepLabels.length - 1)]}
+                    </span>
+                    {(stage === 'scanning' || job.found) && (
+                      <BouncingDots
+                        size="xs"
+                        tone={stage === 'done' ? 'current' : 'gold'}
+                        className="shrink-0"
+                      />
+                    )}
+                  </p>
+
+                  <span className="font-mono-num text-[12px] font-semibold text-[var(--text-secondary)] shrink-0 tabular-nums">
+                    <span className="text-[var(--accent-gold)]">{progress}%</span>
+                    <span className="text-[var(--text-muted)] font-normal ml-1.5">
+                      {elapsedSec}s
+                    </span>
+                  </span>
+                </div>
+
                 {stage === 'done' && !isAccountMode && job.found && job.country && (
-                  <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                  <p className="mt-1 w-full text-left text-[12px] text-[var(--text-muted)]">
                     Khu vực máy chủ: {job.country}
                   </p>
                 )}
@@ -476,7 +414,7 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
                       </div>
 
                       <span
-                        className={`text-[11px] font-mono-num shrink-0 ${
+                        className={`text-[11px] font-mono-num shrink-0 inline-flex items-center ${
                           isDone
                             ? 'text-[var(--tone-good)] font-semibold'
                             : isCurrent
@@ -484,7 +422,16 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
                               : 'text-[var(--text-muted)]'
                         }`}
                       >
-                        {isDone ? 'Xong' : isCurrent ? 'Đang xử lý' : 'Chờ'}
+                        {isDone ? (
+                          'Xong'
+                        ) : isCurrent ? (
+                          <>
+                            <span>Đang xử lý</span>
+                            <BouncingDots size="xs" />
+                          </>
+                        ) : (
+                          'Chờ'
+                        )}
                       </span>
                     </li>
                   );
@@ -506,8 +453,9 @@ export const LookupLoadingOverlay: React.FC<LookupLoadingOverlayProps> = ({
                   Hủy tra cứu
                 </button>
               ) : (
-                <span className="font-semibold text-[var(--text-primary)]">
-                  Đang hiển thị kết quả
+                <span className="font-semibold text-[var(--text-primary)] inline-flex items-center">
+                  <span>Đang hiển thị kết quả</span>
+                  <BouncingDots size="xs" />
                 </span>
               )}
             </div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { MotionConfig, motion } from 'framer-motion';
 import {
   Search,
   Download,
@@ -83,6 +83,7 @@ import {
 } from './components/AccountCheck';
 import { AccountCheckManagerCard } from './components/AccountCheckManagerCard';
 import { LookupLoadingOverlay, LookupJob } from './components/LookupLoadingOverlay';
+import { BouncingDots } from './components/BouncingDots';
 import {
   fireSweetAlert,
   confirmSweetAlert,
@@ -131,13 +132,15 @@ function RatingText({
 }
 
 export default function App() {
-  const [settings, setSettings] = useState<AppSettings>(() => ({
-    ...DEFAULT_SETTINGS,
-    ...loadFromStorage<Partial<AppSettings>>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
-  }));
-  const [history, setHistory] = useState<LookupHistoryEntry[]>(() =>
-    loadFromStorage<LookupHistoryEntry[]>(STORAGE_KEYS.history, [])
-  );
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const raw = loadFromStorage<unknown>(STORAGE_KEYS.settings, DEFAULT_SETTINGS);
+    const safe = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Partial<AppSettings>) : {};
+    return { ...DEFAULT_SETTINGS, ...safe };
+  });
+  const [history, setHistory] = useState<LookupHistoryEntry[]>(() => {
+    const raw = loadFromStorage<unknown>(STORAGE_KEYS.history, []);
+    return Array.isArray(raw) ? (raw as LookupHistoryEntry[]) : [];
+  });
 
   // Trạng thái xác thực (cookie HttpOnly giữ phiên giữa các tab, Bearer giữ trong bộ nhớ React cho iframe)
   const [authStatusLoading, setAuthStatusLoading] = useState(true);
@@ -1046,10 +1049,20 @@ export default function App() {
   // Màn hình chờ kiểm tra trạng thái token
   if (authStatusLoading) {
     return (
-      <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex items-center justify-center">
-        <div className="flex items-center gap-3 text-[14px] text-[var(--text-muted)]">
-          <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-gold)]" />
-          <span>Đang kiểm tra bảo mật phiên truy cập...</span>
+      <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-5 w-full max-w-[320px]">
+          <img
+            src="/assets/tra-cuu-cong-loading.gif"
+            alt="Tra Cứu Cổng"
+            className="w-full max-w-[270px] h-auto object-contain select-none pointer-events-none drop-shadow-[0_10px_24px_rgba(240,185,73,0.22)]"
+          />
+          <div className="relative h-1.5 w-48 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+            <div className="lookup-bar-shimmer absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-transparent via-[var(--accent-gold)] to-transparent" />
+          </div>
+          <span className="text-[13px] font-medium text-[var(--text-muted)] inline-flex items-center">
+            <span>Đang kiểm tra bảo mật phiên truy cập</span>
+            <BouncingDots size="xs" />
+          </span>
         </div>
       </div>
     );
@@ -1610,15 +1623,27 @@ export default function App() {
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-12 text-center">
-                    <p className="text-[14px] font-medium text-[var(--text-primary)]">
-                      {portalsLoading
-                        ? 'Đang tải dữ liệu cổng...'
-                        : 'Không có hồ sơ cổng phù hợp'}
-                    </p>
-                    {!portalsLoading && (
-                      <p className="mt-1 text-[12px] text-[var(--text-muted)]">
-                        Hãy thử đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc hiện tại.
-                      </p>
+                    {portalsLoading ? (
+                      <div className="flex flex-col items-center gap-3">
+                        <img
+                          src="/assets/tra-cuu-cong-loading.gif"
+                          alt="Tra Cứu Cổng"
+                          className="w-44 h-auto object-contain select-none pointer-events-none"
+                        />
+                        <p className="text-[13px] font-medium text-[var(--text-muted)] inline-flex items-center">
+                          <span>Đang tải dữ liệu cổng</span>
+                          <BouncingDots size="xs" />
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-[14px] font-medium text-[var(--text-primary)]">
+                          Không có hồ sơ cổng phù hợp
+                        </p>
+                        <p className="mt-1 text-[12px] text-[var(--text-muted)]">
+                          Hãy thử đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc hiện tại.
+                        </p>
+                      </>
                     )}
                     {hasActiveFilters && (
                       <button
@@ -1851,38 +1876,25 @@ export default function App() {
           </header>
 
           {/* Nội dung chính với hiệu ứng chuyển tab trượt ngang mượt như ứng dụng điện thoại */}
-          <AnimatePresence mode="wait" initial={false} custom={navDirectionRef.current}>
-            <motion.main
-              key={activeSection}
-              custom={navDirectionRef.current}
-              variants={{
-                enter: (dir: number) => ({
-                  opacity: 0,
-                  x: dir * 32,
-                  scale: 0.992,
-                }),
-                center: {
-                  opacity: 1,
-                  x: 0,
-                  scale: 1,
-                  transition: {
-                    x: { type: 'spring', stiffness: 390, damping: 34, mass: 0.85 },
-                    opacity: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
-                    scale: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
-                  },
-                },
-                exit: (dir: number) => ({
-                  opacity: 0,
-                  x: dir * -24,
-                  scale: 0.992,
-                  transition: { duration: 0.14, ease: [0.4, 0, 1, 1] },
-                }),
-              }}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              className="max-w-[1220px] mx-auto px-4 sm:px-8 py-7 sm:py-9 space-y-6 will-change-transform"
-            >
+          <motion.main
+            key={activeSection}
+            initial={{
+              opacity: 0.01,
+              x: navDirectionRef.current * 28,
+              scale: 0.994,
+            }}
+            animate={{
+              opacity: 1,
+              x: 0,
+              scale: 1,
+            }}
+            transition={{
+              x: { type: 'spring', stiffness: 400, damping: 34, mass: 0.8 },
+              opacity: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+              scale: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+            }}
+            className="max-w-[1220px] mx-auto px-4 sm:px-8 py-7 sm:py-9 space-y-6 will-change-transform"
+          >
             {/* Banner quảng cáo trên đầu trang: khi có ảnh banner, domain tự hiện nổi bật ngay phía trên ảnh */}
             {promoBanner && promoBanner.enabled && activeSection !== 'transfer' && (
               <a
@@ -3061,9 +3073,16 @@ export default function App() {
                       <button
                         type="submit"
                         disabled={rotatingToken}
-                        className="px-4 py-2 rounded-lg text-[12px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter]"
+                        className="px-4 py-2 rounded-lg text-[12px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter] inline-flex items-center"
                       >
-                        {rotatingToken ? 'Đang cập nhật...' : 'Cập nhật mã Chủ sở hữu'}
+                        {rotatingToken ? (
+                          <>
+                            <span>Đang cập nhật</span>
+                            <BouncingDots size="xs" tone="current" />
+                          </>
+                        ) : (
+                          'Cập nhật mã Chủ sở hữu'
+                        )}
                       </button>
                     </form>
                   )}
@@ -3099,8 +3118,7 @@ export default function App() {
               <span>Tra Cứu Cổng © 2026</span>
               <span>Cập nhật trực tiếp theo trạng thái máy chủ các cổng.</span>
             </footer>
-            </motion.main>
-          </AnimatePresence>
+          </motion.main>
         </div>
 
         {/* Màn hình loading chuyên nghiệp 1–4s khi tra cứu mã cổng */}

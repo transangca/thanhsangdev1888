@@ -20,6 +20,7 @@ import {
 } from '../data/portals';
 import { CountryFlag } from './CountryFlag';
 import { confirmSweetAlert } from '../utils/swal';
+import { BouncingDots } from './BouncingDots';
 
 interface PortalStatusManagerProps {
   portals: PortalRecord[];
@@ -888,7 +889,16 @@ export const PortalStatusManager: React.FC<PortalStatusManagerProps> = ({
                           className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[12px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter]"
                         >
                           <Save className="w-3.5 h-3.5" />
-                          <span>{isSaving ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
+                          <span className="inline-flex items-center">
+                            {isSaving ? (
+                              <>
+                                <span>Đang lưu</span>
+                                <BouncingDots size="xs" tone="current" />
+                              </>
+                            ) : (
+                              'Lưu thay đổi'
+                            )}
+                          </span>
                         </button>
                       </div>
                     </div>

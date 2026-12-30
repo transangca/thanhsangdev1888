@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { OfficialDomainConfig, formatVietnameseDateTime } from '../data/portals';
 import { confirmSweetAlert } from '../utils/swal';
+import { BouncingDots } from './BouncingDots';
 
 interface OfficialDomainCardProps {
   config: OfficialDomainConfig | null;
@@ -333,7 +334,16 @@ export const OfficialDomainCard: React.FC<OfficialDomainCardProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter] whitespace-nowrap"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? 'Đang lưu...' : 'Lưu cổng tổng duy nhất'}</span>
+                <span className="inline-flex items-center">
+                  {saving ? (
+                    <>
+                      <span>Đang lưu</span>
+                      <BouncingDots size="xs" tone="current" />
+                    </>
+                  ) : (
+                    'Lưu cổng tổng duy nhất'
+                  )}
+                </span>
               </button>
             </div>
           </form>

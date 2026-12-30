@@ -1,6 +1,14 @@
-import {createRoot} from 'react-dom/client';
-import 'sweetalert2/dist/sweetalert2.min.css';
+import { createRoot } from 'react-dom/client';
+import { AppErrorBoundary } from './components/AppErrorBoundary.tsx';
 import App from './App.tsx';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(<App />);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
+  );
+}
+

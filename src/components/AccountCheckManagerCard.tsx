@@ -17,6 +17,7 @@ import {
 } from '../data/portals';
 import { parseAccountList } from './AccountCheck';
 import { confirmSweetAlert } from '../utils/swal';
+import { BouncingDots } from './BouncingDots';
 
 interface AccountCheckManagerCardProps {
   config: AccountCheckConfig | null;
@@ -611,7 +612,16 @@ export const AccountCheckManagerCard: React.FC<AccountCheckManagerCardProps> = (
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter] whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Đang lưu...' : 'Lưu cấu hình Check tài khoản'}</span>
+              <span className="inline-flex items-center">
+                {saving ? (
+                  <>
+                    <span>Đang lưu</span>
+                    <BouncingDots size="xs" tone="current" />
+                  </>
+                ) : (
+                  'Lưu cấu hình Check tài khoản'
+                )}
+              </span>
             </button>
           </div>
         </div>

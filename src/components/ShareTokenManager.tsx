@@ -15,6 +15,7 @@ import {
 import { LinkGuardConfig, formatVietnameseDateTime } from '../data/portals';
 import type { TokenScope } from './TokenGate';
 import { confirmSweetAlert } from '../utils/swal';
+import { BouncingDots } from './BouncingDots';
 
 export interface ShareTokenItem {
   id: string;
@@ -186,7 +187,9 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
     !linkGuard?.shareBaseUrl?.trim();
 
   const buildInviteBase = () => {
-    const origin = (linkGuard?.shareBaseUrl?.trim() || window.location.origin).replace(/\/+$/, '');
+    const safeOrigin =
+      typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+    const origin = (linkGuard?.shareBaseUrl?.trim() || safeOrigin).replace(/\/+$/, '');
     const gatePath =
       linkGuard?.enabled && linkGuard.entrySlug ? `/g/${linkGuard.entrySlug}` : '/';
     return `${origin}${gatePath}`;
@@ -350,7 +353,16 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
             className="sm:col-span-3 h-10 px-4 rounded-lg text-[13px] font-semibold bg-[var(--accent-gold)] text-[var(--accent-gold-fg)] hover:brightness-105 disabled:opacity-60 transition-[filter] inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <Plus className="w-4 h-4 shrink-0" />
-            <span>{creating ? 'Đang tạo...' : 'Tạo token & link'}</span>
+            <span className="inline-flex items-center">
+              {creating ? (
+                <>
+                  <span>Đang tạo</span>
+                  <BouncingDots size="xs" tone="current" />
+                </>
+              ) : (
+                'Tạo token & link'
+              )}
+            </span>
           </button>
         </div>
 
@@ -446,8 +458,9 @@ export const ShareTokenManager: React.FC<ShareTokenManagerProps> = ({
       {/* Danh sách token đã phát hành */}
       <div className="divide-y divide-[var(--border-hairline)]">
         {loading && tokens.length === 0 ? (
-          <div className="px-6 py-8 text-center text-[13px] text-[var(--text-muted)]">
-            Đang tải danh sách token...
+          <div className="px-6 py-8 text-center text-[13px] text-[var(--text-muted)] inline-flex w-full items-center justify-center">
+            <span>Đang tải danh sách token</span>
+            <BouncingDots size="xs" />
           </div>
         ) : tokens.length === 0 ? (
           <div className="px-6 py-8 text-center text-[13px] text-[var(--text-muted)]">
